@@ -1,13 +1,10 @@
 from dataclasses import dataclass, field
 from uuid import uuid4
+from typing import Optional
 
 
 @dataclass
 class ProjectState:
-
-    # --------------------------------------------------
-    # Project Metadata
-    # --------------------------------------------------
 
     project_id: str = field(
         default_factory=lambda: str(uuid4())
@@ -27,9 +24,15 @@ class ProjectState:
 
     mode: str = "review"
 
-    # --------------------------------------------------
-    # Workflow Status
-    # --------------------------------------------------
+    user_id: str = ""
+
+    publish_platforms: list = field(
+        default_factory=lambda: ["youtube"]
+    )
+
+    custom_script: Optional[str] = None
+
+    scene_count: Optional[int] = None
 
     status: str = "queued"
 
@@ -37,55 +40,23 @@ class ProjectState:
 
     progress: int = 0
 
-    # --------------------------------------------------
-    # Research Agent
-    # --------------------------------------------------
-
     research: str = ""
 
-    # --------------------------------------------------
-    # Script Agent
-    # --------------------------------------------------
-
     script: str = ""
-
-    # --------------------------------------------------
-    # Scene Planner Agent
-    # --------------------------------------------------
 
     scene_plan: list = field(
         default_factory=list
     )
 
-    # --------------------------------------------------
-    # Image Agent
-    # --------------------------------------------------
-
     image_paths: list = field(
         default_factory=list
     )
 
-    # --------------------------------------------------
-    # Voice Agent
-    # --------------------------------------------------
-
     audio_path: str = ""
-
-    # --------------------------------------------------
-    # Subtitle Agent
-    # --------------------------------------------------
 
     subtitle_path: str = ""
 
-    # --------------------------------------------------
-    # Video Agent
-    # --------------------------------------------------
-
     video_path: str = ""
-
-    # --------------------------------------------------
-    # Future Agents
-    # --------------------------------------------------
 
     thumbnail_paths: list = field(
         default_factory=list

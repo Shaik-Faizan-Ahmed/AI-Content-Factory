@@ -1,4 +1,5 @@
 from pydantic import BaseModel
+from typing import Optional
 
 
 class CreateProjectRequest(
@@ -18,3 +19,7 @@ class CreateProjectRequest(
     language: str = "english"
 
     mode: str = "review"
+
+    custom_script: Optional[str] = None
+
+    scene_count: Optional[int] = None

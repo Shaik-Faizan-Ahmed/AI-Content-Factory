@@ -5,7 +5,8 @@
         "status": "completed",
         "current_step": "completed",
         "progress": 100,
-        "created_at": "2026-06-22T12:55:29.970050"
+        "created_at": "2026-06-22T12:55:29.970050",
+        "thumbnail_url": "http://localhost:8000/storage/projects/b4c51cd8-eedd-484b-956a-ebdf0ef46da7/thumbnails/thumbnail_1.png"
     },
     {
         "project_id": "21f81f60-6bdc-4d3e-ad29-aae365da2fc9",
@@ -13,6 +14,34 @@
         "status": "completed",
         "current_step": "completed",
         "progress": 100,
-        "created_at": "2026-06-22T13:25:38.989957"
+        "created_at": "2026-06-22T13:25:38.989957",
+        "thumbnail_url": "http://localhost:8000/storage/projects/21f81f60-6bdc-4d3e-ad29-aae365da2fc9/thumbnails/thumbnail_1.png"
+    },
+    {
+        "project_id": "975f2293-983a-415c-9a28-b42af3c921c1",
+        "topic": "pepsodent toothpaste",
+        "status": "failed",
+        "current_step": "failed",
+        "progress": 0,
+        "thumbnail_url": "",
+        "created_at": "2026-06-22T14:31:46.806268"
+    },
+    {
+        "project_id": "cfedc9fe-6a7f-4abd-b90e-67dde22a8cdb",
+        "topic": "mac donalds burger",
+        "status": "failed",
+        "current_step": "failed",
+        "progress": 0,
+        "thumbnail_url": "",
+        "created_at": "2026-06-22T14:36:30.573644"
+    },
+    {
+        "project_id": "dcc95a67-43c0-4a46-85fd-46b663c5c05d",
+        "topic": "starbucks frapachino",
+        "status": "completed",
+        "current_step": "completed",
+        "progress": 100,
+        "thumbnail_url": "http://localhost:8000/storage/projects/dcc95a67-43c0-4a46-85fd-46b663c5c05d/thumbnails/thumbnail_1.png",
+        "created_at": "2026-06-22T14:40:49.130662"
     }
 ]

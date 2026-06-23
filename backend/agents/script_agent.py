@@ -31,6 +31,10 @@ class ScriptAgent:
             progress=20
         )
 
+        if state.custom_script and state.custom_script.strip():
+            state.script = state.custom_script.strip()
+            return state
+
         duration_rules = {
 
             30: (
@@ -68,62 +72,108 @@ class ScriptAgent:
 
             "educational":
             """
-Educational tone.
+Educational tone, like a teacher.
 
-Explain concepts clearly.
+Structure: Hook -> Explain the concept clearly -> Simple examples -> Summary.
 
-Use simple language.
+Use simple, clear language.
 
-Focus on teaching.
+Focus on teaching, not entertaining.
 """,
 
             "documentary":
             """
-Cinematic documentary narration.
+Documentary narrative style, like a Netflix documentary.
 
-Professional tone.
+Structure: Cinematic hook -> Narrative journey -> Key facts -> Powerful ending.
 
-Fact driven.
+Professional, dramatic, cinematic tone.
 
-Slightly dramatic.
+Fact driven storytelling.
 """,
 
             "storytelling":
             """
-Narrative storytelling style.
+Storytelling style, like a story narrator.
 
-Create curiosity.
+Structure: Introduce a character or scenario -> Present a problem -> Take the viewer on a journey -> Resolve it.
 
-Use engaging storytelling.
+Emotional, engaging, curious tone.
 """,
 
             "news":
             """
-News anchor style.
+News & commentary style, like a news anchor.
 
-Professional reporting tone.
+Structure: Headline -> Key facts -> Analysis -> Conclusion.
 
-Present information clearly.
+Professional, journalistic, current-events tone.
 """,
 
             "product_ad":
             """
-Marketing style.
+Product advertisement style, like a marketing expert.
 
-Highlight benefits.
+Structure: Problem -> Solution -> Benefits -> Call to action.
 
-Include persuasive language.
+Persuasive, high energy, marketing tone.
 
-Strong call to action.
+End with a strong call to action.
 """,
 
-            "podcast_clip":
+            "podcast":
             """
-Conversational tone.
+Podcast host style.
 
-Natural speaking style.
+Structure: Introduce the topic -> Discuss it naturally -> Share an opinion -> Give a takeaway.
 
-Podcast-like delivery.
+Conversational, relaxed, natural speaking tone, like talking to a friend.
+""",
+
+            "motivational":
+            """
+Motivational speaker style.
+
+Structure: Pain -> Challenge -> Mindset shift -> Motivation.
+
+Powerful, inspirational, emotionally charged tone.
+
+Push the viewer toward action.
+""",
+
+            "listicle":
+            """
+Listicle style, like a Top 10 YouTube channel.
+
+Structure: Quick intro -> Point 1 -> Point 2 -> Point 3 (continue as needed) -> Conclusion.
+
+Fast, organized, easy to follow tone.
+
+Number each point clearly inside the narration (e.g. "Number one...").
+""",
+
+            "comparison":
+            """
+Comparison style, like a product reviewer.
+
+Structure: Introduction -> Feature comparison -> Pros -> Cons -> Verdict.
+
+Objective, analytical, balanced tone.
+""",
+
+            "brainrot":
+            """
+GenZ brainrot style. Maximum chaos, maximum internet brain-rot energy.
+
+Structure: Unhinged hook -> rapid-fire chaotic explanation of the topic -> random meme tangents -> abrupt absurd conclusion.
+
+Use viral GenZ slang naturally and frequently: skibidi, gyat, rizz, sigma, fanum tax, no cap, bussin, mewing, NPC behavior, Ohio, sigma grindset, sussy, brain rot, edge, "and that's on", "it's giving", "literally shaking".
+
+Short, punchy, chaotic sentences. Ironic, exaggerated, meme-driven hype.
+
+IMPORTANT: still actually explain the real topic accurately underneath all the slang. The brain rot is the delivery style, not a replacement for the real information.
+
+Do not repeat the same slang word over and over, mix it up naturally.
 """
         }
 
@@ -133,6 +183,12 @@ Podcast-like delivery.
                 duration_rules[60]
             )
         )
+
+        if state.scene_count and state.scene_count > 0:
+            lines = duration_instruction.split("\n")
+            lines = [l for l in lines if "scenes" not in l.lower()]
+            lines.append(f"Exactly {state.scene_count} scenes.")
+            duration_instruction = "\n".join(lines)
 
         style_instruction = (
             style_rules.get(

@@ -1,0 +1,46 @@
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+from services.youtube_oauth_service import YouTubeOAuthService
+
+
+class YouTubeUploadService:
+
+    @staticmethod
+    def upload(access_token: str, refresh_token: str, video_path: str, thumbnail_path: str, seo_data: dict) -> str:
+        creds = YouTubeOAuthService.refresh_credentials(access_token, refresh_token)
+        yt = build("youtube", "v3", credentials=creds)
+
+        title       = seo_data.get("title", "Nova Generated Video")
+        description = seo_data.get("description", "")
+        tags        = seo_data.get("tags", [])
+        category_id = "22"
+
+        body = {
+            "snippet": {
+                "title":       title,
+                "description": description,
+                "tags":        tags,
+                "categoryId":  category_id,
+            },
+            "status": {
+                "privacyStatus": "public",
+            },
+        }
+
+        media = MediaFileUpload(video_path, mimetype="video/mp4", resumable=True)
+        request = yt.videos().insert(part="snippet,status", body=body, media_body=media)
+
+        response = None
+        while response is None:
+            _, response = request.next_chunk()
+
+        video_id = response.get("id", "")
+
+        if thumbnail_path and video_id:
+            try:
+                thumb_media = MediaFileUpload(thumbnail_path, mimetype="image/png")
+                yt.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
+            except Exception as e:
+                print(f"Thumbnail upload failed: {e}")
+
+        return f"https://www.youtube.com/watch?v={video_id}"

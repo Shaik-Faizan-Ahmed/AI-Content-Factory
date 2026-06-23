@@ -1,15 +1,19 @@
 import threading
-from fastapi import APIRouter, HTTPException
+import json
+import shutil
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
+from typing import List
 from api.schemas.project_schema import CreateProjectRequest
+from api.dependencies import get_current_user
 from services.project_registry_service import ProjectRegistryService
 from services.project_asset_service import ProjectAssetService
 from services.project_full_state_service import ProjectFullStateService
 from services.continue_flag_service import ContinueFlagService
-from services.project_status_service import ProjectStatusService
-from services.storage_service import StorageService
 from services.workflow_runner_service import WorkflowRunnerService
+from services.publish_service import PublishService
 from models.project_state import ProjectState
+from models.db_models import User
 from workflows.content_workflow import ContentWorkflow
 from pathlib import Path
 
@@ -38,16 +42,39 @@ def to_url(path: str) -> str:
         return path
 
 
+def get_thumbnail_url_from_state(project_id: str) -> str:
+    state_path = STORAGE_DIR / "projects" / project_id / "state.json"
+    if not state_path.exists():
+        return ""
+    try:
+        with open(state_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        paths = data.get("thumbnail_paths", [])
+        if paths:
+            return to_url(paths[0])
+    except Exception:
+        pass
+    return ""
+
+
 class ContinueRequest(BaseModel):
     stage: str
+    platforms: list = ["youtube"]
 
 
 class RegenerateRequest(BaseModel):
     stage: str
 
 
+class RepublishRequest(BaseModel):
+    platforms: List[str] = ["youtube"]
+
+
 @router.post("/projects")
-def create_project(request: CreateProjectRequest):
+def create_project(
+    request: CreateProjectRequest,
+    current_user: User = Depends(get_current_user),
+):
     state = ProjectState(
         topic=request.topic,
         video_type=request.video_type,
@@ -56,57 +83,117 @@ def create_project(request: CreateProjectRequest):
         style=request.style,
         language=request.language,
         mode=request.mode,
+        custom_script=request.custom_script,
+        scene_count=request.scene_count,
+        user_id=current_user.id,
     )
     ProjectRegistryService.register_project(
         project_id=state.project_id,
         topic=state.topic,
         status="queued",
+        video_type=state.video_type,
+        duration=state.duration,
+        user_id=current_user.id,
     )
     WorkflowRunnerService.start(state)
     return {"project_id": state.project_id, "status": "queued"}
 
 
 @router.get("/projects")
-def get_projects():
-    return ProjectRegistryService.get_all_projects()
+def get_projects(current_user: User = Depends(get_current_user)):
+    projects = ProjectRegistryService.get_all_projects(user_id=current_user.id)
+    for p in projects:
+        if not p.get("thumbnail_url"):
+            thumb = get_thumbnail_url_from_state(p["project_id"])
+            if thumb:
+                p["thumbnail_url"] = thumb
+                ProjectRegistryService.update_project(p["project_id"], {"thumbnail_url": thumb})
+    return projects
 
 
 @router.get("/projects/{project_id}")
-def get_project(project_id: str):
-    project = ProjectRegistryService.get_project(project_id)
+def get_project(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
 
 
 @router.get("/projects/{project_id}/state")
-def get_project_state(project_id: str):
+def get_project_state(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
     state = ProjectFullStateService.load(project_id)
     if not state:
-        project = ProjectRegistryService.get_project(project_id)
-        if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
         return project
 
-    state["audio_url"] = to_url(state.get("audio_path", ""))
-    state["video_url"] = to_url(state.get("video_path", ""))
+    state["audio_url"]    = to_url(state.get("audio_path", ""))
+    state["video_url"]    = to_url(state.get("video_path", ""))
     state["subtitle_url"] = to_url(state.get("subtitle_path", ""))
-    state["image_urls"] = [
+    state["image_urls"]   = [
         {**img, "url": to_url(img.get("image_path", ""))}
         for img in state.get("image_paths", [])
     ]
-    state["thumbnail_urls"] = [
-        to_url(p) for p in state.get("thumbnail_paths", [])
-    ]
+    state["thumbnail_urls"] = [to_url(p) for p in state.get("thumbnail_paths", [])]
+    first_thumb = next((to_url(p) for p in state.get("thumbnail_paths", []) if p), "")
+    state["thumbnail_url"] = first_thumb
     return state
 
 
 @router.post("/projects/{project_id}/continue")
-def continue_project(project_id: str, body: ContinueRequest):
-    if not ProjectRegistryService.get_project(project_id):
+def continue_project(
+    project_id: str,
+    body: ContinueRequest,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    if body.stage == "publishing":
+        state_data = ProjectFullStateService.load(project_id)
+        if state_data:
+            state_data["publish_platforms"] = body.platforms
+            state_data["user_id"] = current_user.id
+            project_dir = STORAGE_DIR / "projects" / project_id
+            with open(project_dir / "state.json", "w", encoding="utf-8") as f:
+                json.dump(state_data, f, indent=2, ensure_ascii=False)
     ContinueFlagService.set_flag(project_id, body.stage)
     return {"status": "ok", "stage": body.stage}
+
+
+@router.post("/projects/{project_id}/republish")
+def republish_project(
+    project_id: str,
+    body: RepublishRequest,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    state_data = ProjectFullStateService.load(project_id)
+    if not state_data:
+        raise HTTPException(status_code=404, detail="Project state not found")
+
+    state = build_state(state_data)
+    state.user_id = current_user.id
+    state.publish_platforms = body.platforms
+
+    try:
+        publish_data = PublishService.publish(state)
+        state.publish_data = publish_data
+        ProjectFullStateService.save(state)
+        return publish_data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 def _run_regenerate(state: ProjectState, stage: str):
@@ -135,14 +222,22 @@ def _run_regenerate(state: ProjectState, stage: str):
 
 
 @router.post("/projects/{project_id}/regenerate")
-def regenerate_stage(project_id: str, body: RegenerateRequest):
+def regenerate_stage(
+    project_id: str,
+    body: RegenerateRequest,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
     state_data = ProjectFullStateService.load(project_id)
     if not state_data:
         raise HTTPException(status_code=404, detail="State not found")
 
     valid_stages = {
         "research", "script", "scene_planning", "image_generation",
-        "voice_generation", "video_review", "thumbnail_generation", "seo_generation"
+        "voice_generation", "video_review", "thumbnail_generation", "seo_generation",
     }
     if body.stage not in valid_stages:
         raise HTTPException(status_code=400, detail=f"Unknown stage: {body.stage}")
@@ -154,5 +249,29 @@ def regenerate_stage(project_id: str, body: RegenerateRequest):
 
 
 @router.get("/projects/{project_id}/assets")
-def get_project_assets(project_id: str):
+def get_project_assets(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
     return ProjectAssetService.get_assets(project_id)
+
+
+@router.delete("/projects/{project_id}")
+def delete_project(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    ProjectRegistryService.delete_project(project_id, user_id=current_user.id)
+
+    project_dir = STORAGE_DIR / "projects" / project_id
+    if project_dir.exists():
+        shutil.rmtree(project_dir, ignore_errors=True)
+
+    return {"status": "deleted", "project_id": project_id}

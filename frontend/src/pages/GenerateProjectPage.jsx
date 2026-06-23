@@ -1,23 +1,19 @@
-import { useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useState, useEffect } from "react"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import Navbar from "../components/Navbar"
 import { createProject } from "../services/projectService"
 
-/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   STATIC OPTION DATA
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
-
 const VIDEO_TYPES = [
-    "YouTube Long Form",
-    "YouTube Shorts",
-    "TikTok",
-    "Instagram Reel",
-    "Product Ad",
-    "Educational",
-    "Documentary",
-    "Storytelling",
-    "News",
-    "Podcast Clips",
+    { value: "educational",  label: "Educational",            hint: "Science, Tech, History" },
+    { value: "documentary",  label: "Documentary Narrative",  hint: "History, Biography, Mysteries" },
+    { value: "storytelling", label: "Storytelling",           hint: "Stories, Lessons, Events" },
+    { value: "news",         label: "News & Commentary",      hint: "News, Finance, Politics" },
+    { value: "product_ad",   label: "Product Advertisement",  hint: "Products, Startups, Apps" },
+    { value: "podcast",      label: "Podcast Style",          hint: "Business, Self Improvement" },
+    { value: "motivational", label: "Motivational",           hint: "Success, Discipline, Mindset" },
+    { value: "listicle",     label: "Listicle",               hint: "Facts, Tips, Rankings" },
+    { value: "comparison",   label: "Comparison",             hint: "Products, Tools, Tech" },
+    { value: "brainrot",     label: "Brainrot",               hint: "GenZ chaos, viral meme energy" },
 ]
 
 const DURATIONS = ["30 sec", "60 sec", "90 sec", "3 min", "5 min", "10 min"]
@@ -50,10 +46,6 @@ const SCENE_COUNTS = ["Auto", "5", "10", "15", "20"]
 const ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:5"]
 const MUSIC_OPTIONS = ["Auto", "Upload Music", "No Music"]
 const SUBTITLE_STYLES = ["YouTube Style", "TikTok Style", "Minimal", "Bold"]
-
-/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   SMALL REUSABLE UI PIECES
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 function SectionLabel({ children }) {
     return (
@@ -92,17 +84,14 @@ function PillOption({ active, onClick, children }) {
     )
 }
 
-/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   MAIN PAGE
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
-
 function GenerateProjectPage() {
 
     const navigate = useNavigate()
+    const [searchParams] = useSearchParams()
 
     const [topic, setTopic] = useState("")
-    const [videoType, setVideoType] = useState("Educational")
-    const [duration, setDuration] = useState(2) // index into DURATIONS
+    const [videoType, setVideoType] = useState("educational")
+    const [duration, setDuration] = useState(2)
     const [voiceOpen, setVoiceOpen] = useState(false)
     const [voiceSearch, setVoiceSearch] = useState("")
     const [voice, setVoice] = useState("Narrator")
@@ -120,29 +109,53 @@ function GenerateProjectPage() {
     const [subtitleStyle, setSubtitleStyle] = useState("YouTube Style")
 
     const [generating, setGenerating] = useState(false)
+    const [error, setError] = useState("")
+
+    useEffect(() => {
+        const typeParam = searchParams.get("type")
+        if (typeParam) {
+            const match = VIDEO_TYPES.find(vt => vt.value === typeParam.toLowerCase())
+            if (match) setVideoType(match.value)
+        }
+
+        const styleParam = searchParams.get("style")
+        if (styleParam) {
+            const match = STYLES.find(
+                s => s.name.toLowerCase().replace(/ /g, "_") === styleParam.toLowerCase()
+                    || s.name.toLowerCase() === styleParam.toLowerCase()
+            )
+            if (match) setStyle(match.name)
+        }
+    }, [searchParams])
 
     const filteredVoices = VOICES.filter(v =>
         v.name.toLowerCase().includes(voiceSearch.toLowerCase())
     )
 
     const selectedStyleObj = STYLES.find(s => s.name === style)
+    const selectedTypeObj = VIDEO_TYPES.find(t => t.value === videoType)
 
     const handleGenerate = async () => {
         if (!topic.trim() || generating) return
         setGenerating(true)
+        setError("")
         try {
-            const result = await createProject({
+            const payload = {
                 topic,
-                video_type: videoType.toLowerCase().replace(/ /g, "_"),
+                video_type: videoType,
                 duration: [30, 60, 90, 180, 300, 600][duration],
                 voice: voice.toLowerCase(),
                 style: style.toLowerCase().replace(/ /g, "_"),
                 language: language.toLowerCase(),
                 mode,
-            })
+                scene_count: sceneCount === "Auto" ? null : parseInt(sceneCount),
+                custom_script: scriptMode === "Custom Script" ? customScript.trim() : null,
+            }
+            const result = await createProject(payload)
             navigate(`/projects/${result.project_id}`)
-        } catch (error) {
-            console.error(error)
+        } catch (err) {
+            console.error(err)
+            setError("Failed to create project. Make sure the backend is running.")
             setGenerating(false)
         }
     }
@@ -165,7 +178,6 @@ function GenerateProjectPage() {
                 boxSizing: "border-box",
             }}>
 
-                {/* ━━━━━━━━━━━━━━━━━━━━━ LEFT PANEL (30%, scrollable) ━━━━━━━━━━━━━━━━━━━━━ */}
                 <div style={{
                     width: "30%",
                     minWidth: "380px",
@@ -176,7 +188,6 @@ function GenerateProjectPage() {
                     borderRight: "1px solid #ececec",
                 }}>
 
-                    {/* IDEA INPUT */}
                     <div style={{ marginBottom: "32px" }}>
                         <SectionLabel>What do you want to create?</SectionLabel>
                         <textarea
@@ -200,18 +211,20 @@ function GenerateProjectPage() {
                         />
                     </div>
 
-                    {/* VIDEO TYPE */}
                     <div style={{ marginBottom: "32px" }}>
                         <SectionLabel>Video Type</SectionLabel>
+                        <p style={{ fontSize: "12px", color: "#999", margin: "-4px 0 14px 0", lineHeight: 1.5 }}>
+                            This changes how the script itself is written — tone, structure, and voice — not just the visuals.
+                        </p>
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                             {VIDEO_TYPES.map(vt => {
-                                const active = videoType === vt
+                                const active = videoType === vt.value
                                 return (
                                     <button
-                                        key={vt}
-                                        onClick={() => setVideoType(vt)}
+                                        key={vt.value}
+                                        onClick={() => setVideoType(vt.value)}
                                         style={{
-                                            padding: "14px 12px",
+                                            padding: "12px 12px",
                                             fontSize: "13px",
                                             fontWeight: "600",
                                             textAlign: "left",
@@ -223,14 +236,18 @@ function GenerateProjectPage() {
                                             transition: "all 0.15s ease",
                                         }}
                                     >
-                                        {vt}
+                                        <div style={{ fontWeight: "700", marginBottom: "3px" }}>
+                                            {vt.label}
+                                        </div>
+                                        <div style={{ fontSize: "10.5px", fontWeight: "500", color: active ? "rgba(255,255,255,0.6)" : "#999" }}>
+                                            {vt.hint}
+                                        </div>
                                     </button>
                                 )
                             })}
                         </div>
                     </div>
 
-                    {/* DURATION SLIDER */}
                     <div style={{ marginBottom: "32px" }}>
                         <SectionLabel>Duration</SectionLabel>
                         <div style={{
@@ -262,7 +279,6 @@ function GenerateProjectPage() {
                         </div>
                     </div>
 
-                    {/* VOICE SELECTOR (dropdown) */}
                     <div style={{ marginBottom: "32px" }}>
                         <SectionLabel>Voice</SectionLabel>
 
@@ -384,7 +400,6 @@ function GenerateProjectPage() {
                         )}
                     </div>
 
-                    {/* STYLE SELECTOR */}
                     <div style={{ marginBottom: "32px" }}>
                         <SectionLabel>Style</SectionLabel>
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
@@ -398,45 +413,73 @@ function GenerateProjectPage() {
                                             position: "relative",
                                             height: "84px",
                                             padding: 0,
-                                            border: active ? "2px solid #1a1a1a" : "2px solid transparent",
+                                            border: "2px solid transparent",
                                             borderRadius: "10px",
-                                            overflow: "hidden",
+                                            overflow: "visible",
                                             cursor: "pointer",
+                                            boxShadow: active
+                                                ? "0 0 0 2px #ffffff, 0 0 0 4px #2f6fed, 0 0 14px 3px rgba(47,111,237,0.65)"
+                                                : "none",
+                                            transition: "box-shadow 0.18s ease",
                                         }}
                                     >
                                         <div style={{
                                             position: "absolute",
                                             inset: 0,
-                                            backgroundImage: `url(${s.img})`,
-                                            backgroundSize: "cover",
-                                            backgroundPosition: "center",
-                                        }} />
-                                        <div style={{
-                                            position: "absolute",
-                                            inset: 0,
-                                            background: active
-                                                ? "linear-gradient(to top, rgba(0,0,0,0.7), rgba(0,0,0,0.1))"
-                                                : "linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0.05))",
-                                        }} />
-                                        <div style={{
-                                            position: "absolute",
-                                            bottom: "8px",
-                                            left: "10px",
-                                            right: "10px",
-                                            fontSize: "12px",
-                                            fontWeight: "700",
-                                            color: "#ffffff",
-                                            textAlign: "left",
+                                            borderRadius: "8px",
+                                            overflow: "hidden",
                                         }}>
-                                            {s.name}
+                                            <div style={{
+                                                position: "absolute",
+                                                inset: 0,
+                                                backgroundImage: `url(${s.img})`,
+                                                backgroundSize: "cover",
+                                                backgroundPosition: "center",
+                                            }} />
+                                            <div style={{
+                                                position: "absolute",
+                                                inset: 0,
+                                                background: active
+                                                    ? "linear-gradient(to top, rgba(0,0,0,0.7), rgba(0,0,0,0.1))"
+                                                    : "linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0.05))",
+                                            }} />
+                                            <div style={{
+                                                position: "absolute",
+                                                bottom: "8px",
+                                                left: "10px",
+                                                right: "10px",
+                                                fontSize: "12px",
+                                                fontWeight: "700",
+                                                color: "#ffffff",
+                                                textAlign: "left",
+                                            }}>
+                                                {s.name}
+                                            </div>
                                         </div>
+
+                                        {active && (
+                                            <div style={{
+                                                position: "absolute",
+                                                top: "-8px",
+                                                right: "-8px",
+                                                width: "22px",
+                                                height: "22px",
+                                                borderRadius: "50%",
+                                                background: "#2f6fed",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "center",
+                                                boxShadow: "0 0 0 2px #ffffff, 0 0 10px rgba(47,111,237,0.8)",
+                                            }}>
+                                                <span style={{ color: "#ffffff", fontSize: "12px", fontWeight: "800", lineHeight: 1 }}>✓</span>
+                                            </div>
+                                        )}
                                     </button>
                                 )
                             })}
                         </div>
                     </div>
 
-                    {/* LANGUAGE */}
                     <div style={{ marginBottom: "32px" }}>
                         <SectionLabel>Language</SectionLabel>
                         <select
@@ -461,7 +504,6 @@ function GenerateProjectPage() {
                         </select>
                     </div>
 
-                    {/* GENERATION MODE TOGGLE */}
                     <div style={{ marginBottom: "32px" }}>
                         <SectionLabel>Generation Mode</SectionLabel>
                         <div style={{
@@ -502,7 +544,6 @@ function GenerateProjectPage() {
                         </div>
                     </div>
 
-                    {/* ADVANCED SETTINGS (collapsed) */}
                     <div style={{ marginBottom: "32px" }}>
                         <button
                             onClick={() => setAdvancedOpen(o => !o)}
@@ -536,7 +577,6 @@ function GenerateProjectPage() {
                         {advancedOpen && (
                             <div style={{ marginTop: "20px", display: "flex", flexDirection: "column", gap: "24px" }}>
 
-                                {/* Script */}
                                 <div>
                                     <SectionLabel>Script</SectionLabel>
                                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -570,7 +610,6 @@ function GenerateProjectPage() {
                                     )}
                                 </div>
 
-                                {/* Scene Count */}
                                 <div>
                                     <SectionLabel>Scene Count</SectionLabel>
                                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -582,7 +621,6 @@ function GenerateProjectPage() {
                                     </div>
                                 </div>
 
-                                {/* Aspect Ratio */}
                                 <div>
                                     <SectionLabel>Aspect Ratio</SectionLabel>
                                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -594,7 +632,6 @@ function GenerateProjectPage() {
                                     </div>
                                 </div>
 
-                                {/* Background Music */}
                                 <div>
                                     <SectionLabel>Background Music</SectionLabel>
                                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -636,7 +673,6 @@ function GenerateProjectPage() {
                                     )}
                                 </div>
 
-                                {/* Subtitle Style */}
                                 <div>
                                     <SectionLabel>Subtitle Style</SectionLabel>
                                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -652,7 +688,21 @@ function GenerateProjectPage() {
                         )}
                     </div>
 
-                    {/* GENERATE BUTTON */}
+                    {error && (
+                        <div style={{
+                            marginBottom: "16px",
+                            padding: "12px 16px",
+                            background: "#fff0f0",
+                            border: "1px solid #fca5a5",
+                            borderRadius: "10px",
+                            fontSize: "13px",
+                            color: "#b91c1c",
+                            fontWeight: "600",
+                        }}>
+                            {error}
+                        </div>
+                    )}
+
                     <button
                         onClick={handleGenerate}
                         disabled={!topic.trim() || generating}
@@ -674,7 +724,6 @@ function GenerateProjectPage() {
 
                 </div>
 
-                {/* ━━━━━━━━━━━━━━━━━━━━━ RIGHT PANEL (70%, sticky preview) ━━━━━━━━━━━━━━━━━━━━━ */}
                 <div style={{
                     width: "70%",
                     height: "100%",
@@ -700,7 +749,6 @@ function GenerateProjectPage() {
                         Live Preview · Mock Only
                     </div>
 
-                    {/* Preview Card */}
                     <div style={{
                         position: "relative",
                         width: aspectRatio === "9:16" ? "360px" : aspectRatio === "1:1" ? "520px" : aspectRatio === "4:5" ? "440px" : "720px",
@@ -723,7 +771,6 @@ function GenerateProjectPage() {
                             background: "linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.1) 45%, rgba(0,0,0,0.25) 100%)",
                         }} />
 
-                        {/* Top badges */}
                         <div style={{
                             position: "absolute",
                             top: "16px",
@@ -751,11 +798,10 @@ function GenerateProjectPage() {
                                 padding: "6px 12px",
                                 borderRadius: "999px",
                             }}>
-                                {videoType}
+                                {selectedTypeObj ? selectedTypeObj.label : videoType}
                             </span>
                         </div>
 
-                        {/* Bottom info */}
                         <div style={{
                             position: "absolute",
                             bottom: "20px",
@@ -785,7 +831,6 @@ function GenerateProjectPage() {
                             </div>
                         </div>
 
-                        {/* Play button center */}
                         <div style={{
                             position: "absolute",
                             top: "50%",

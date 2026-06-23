@@ -1,113 +1,103 @@
-import json
-
-from pathlib import Path
 from datetime import datetime
+from config.database import SessionLocal
+from models.db_models import Project
 
 
 class ProjectRegistryService:
 
-    REGISTRY_PATH = Path(
-        "storage/projects_registry.json"
-    )
-
-    @classmethod
-    def load_registry(
-        cls
-    ):
-
-        if not cls.REGISTRY_PATH.exists():
-
-            return []
-
-        with open(
-            cls.REGISTRY_PATH,
-            "r",
-            encoding="utf-8"
-        ) as f:
-
-            return json.load(f)
-
-    @classmethod
-    def save_registry(
-        cls,
-        registry
-    ):
-
-        with open(
-            cls.REGISTRY_PATH,
-            "w",
-            encoding="utf-8"
-        ) as f:
-
-            json.dump(
-                registry,
-                f,
-                indent=4,
-                ensure_ascii=False
-            )
-
     @classmethod
     def register_project(
         cls,
-        project_id,
-        topic,
-        status="queued"
+        project_id: str,
+        topic: str,
+        status: str = "queued",
+        video_type: str = "",
+        duration: int = None,
+        user_id: str = None,
     ):
-
-        registry = (
-            cls.load_registry()
-        )
-
-        registry.append({
-
-            "project_id":
-            project_id,
-
-            "topic":
-            topic,
-
-            "status":
-            status,
-
-            "current_step":
-            "queued",
-
-            "progress":
-            0,
-
-            "created_at":
-            datetime.now().isoformat()
-        })
-
-        cls.save_registry(
-            registry
-        )
+        db = SessionLocal()
+        try:
+            project = Project(
+                id=project_id,
+                user_id=user_id or "",
+                topic=topic,
+                status=status,
+                current_step="queued",
+                progress=0,
+                thumbnail_url="",
+                video_type=video_type or "",
+                duration=duration or 60,
+                created_at=datetime.utcnow(),
+            )
+            db.add(project)
+            db.commit()
+        finally:
+            db.close()
 
     @classmethod
-    def get_all_projects(
-        cls
-    ):
-
-        return cls.load_registry()
+    def update_project(cls, project_id: str, fields: dict):
+        db = SessionLocal()
+        try:
+            project = db.query(Project).filter(Project.id == project_id).first()
+            if project:
+                for key, value in fields.items():
+                    if hasattr(project, key):
+                        setattr(project, key, value)
+                db.commit()
+        finally:
+            db.close()
 
     @classmethod
-    def get_project(
-        cls,
-        project_id
-    ):
+    def get_all_projects(cls, user_id: str = None):
+        db = SessionLocal()
+        try:
+            query = db.query(Project)
+            if user_id:
+                query = query.filter(Project.user_id == user_id)
+            projects = query.order_by(Project.created_at.desc()).all()
+            return [cls._to_dict(p) for p in projects]
+        finally:
+            db.close()
 
-        registry = (
-            cls.load_registry()
-        )
+    @classmethod
+    def get_project(cls, project_id: str, user_id: str = None):
+        db = SessionLocal()
+        try:
+            query = db.query(Project).filter(Project.id == project_id)
+            if user_id:
+                query = query.filter(Project.user_id == user_id)
+            project = query.first()
+            return cls._to_dict(project) if project else None
+        finally:
+            db.close()
 
-        for project in registry:
+    @classmethod
+    def delete_project(cls, project_id: str, user_id: str = None):
+        db = SessionLocal()
+        try:
+            query = db.query(Project).filter(Project.id == project_id)
+            if user_id:
+                query = query.filter(Project.user_id == user_id)
+            project = query.first()
+            if not project:
+                return False
+            db.delete(project)
+            db.commit()
+            return True
+        finally:
+            db.close()
 
-            if (
-                project["project_id"]
-                ==
-                project_id
-            ):
-
-                return project
-
-        return None
+    @staticmethod
+    def _to_dict(project: Project) -> dict:
+        return {
+            "project_id":    project.id,
+            "user_id":       project.user_id,
+            "topic":         project.topic,
+            "status":        project.status,
+            "current_step":  project.current_step,
+            "progress":      project.progress,
+            "thumbnail_url": project.thumbnail_url or "",
+            "video_type":    project.video_type or "",
+            "duration":      project.duration,
+            "created_at":    project.created_at.isoformat() if project.created_at else "",
+        }

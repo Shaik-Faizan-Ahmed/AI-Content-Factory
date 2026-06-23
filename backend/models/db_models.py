@@ -1,0 +1,50 @@
+from sqlalchemy import Column, String, DateTime, Text, Integer, ForeignKey
+from sqlalchemy.orm import relationship
+from datetime import datetime
+import uuid
+from config.database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id            = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    email         = Column(String(255), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    name          = Column(String(255), nullable=True)
+    created_at    = Column(DateTime, default=datetime.utcnow)
+
+    projects             = relationship("Project", back_populates="user", cascade="all, delete-orphan")
+    platform_connections = relationship("PlatformConnection", back_populates="user", cascade="all, delete-orphan")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id            = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id       = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    topic         = Column(Text, nullable=False)
+    status        = Column(String(50), default="queued")
+    current_step  = Column(String(50), default="queued")
+    progress      = Column(Integer, default=0)
+    thumbnail_url = Column(Text, default="")
+    video_type    = Column(String(100), default="")
+    duration      = Column(Integer, default=60)
+    created_at    = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("User", back_populates="projects")
+
+
+class PlatformConnection(Base):
+    __tablename__ = "platform_connections"
+
+    id            = Column(Integer, primary_key=True, autoincrement=True)
+    user_id       = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    platform      = Column(String(50), nullable=False)
+    access_token  = Column(Text, nullable=True)
+    refresh_token = Column(Text, nullable=True)
+    expires_at    = Column(DateTime, nullable=True)
+    channel_name  = Column(String(255), nullable=True)
+    channel_id    = Column(String(255), nullable=True)
+
+    user = relationship("User", back_populates="platform_connections")

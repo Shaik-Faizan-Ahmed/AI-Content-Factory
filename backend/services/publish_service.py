@@ -1,61 +1,65 @@
 import json
-
 from datetime import datetime
-
-from services.storage_service import (
-    StorageService
-)
+from pathlib import Path
+from config.database import SessionLocal
+from models.db_models import PlatformConnection
+from services.storage_service import StorageService
+from services.youtube_upload_service import YouTubeUploadService
 
 
 class PublishService:
 
     @staticmethod
-    def publish(
-        state
-    ):
+    def publish(state) -> dict:
+        publish_dir  = StorageService.get_publish_path(state.project_id)
+        publish_file = publish_dir / "publish.json"
 
         publish_data = {
-
-            "status":
-            "ready_to_publish",
-
-            "project_id":
-            state.project_id,
-
-            "video_path":
-            state.video_path,
-
-            "thumbnail_paths":
-            state.thumbnail_paths,
-
-            "published_at":
-            datetime.now().isoformat()
+            "status":           "published",
+            "project_id":       state.project_id,
+            "video_path":       state.video_path,
+            "thumbnail_paths":  state.thumbnail_paths,
+            "published_at":     datetime.now().isoformat(),
+            "platforms":        {},
         }
 
-        publish_dir = (
-            StorageService
-            .get_publish_path(
-                state.project_id
-            )
-        )
+        platforms = getattr(state, "publish_platforms", ["youtube"])
 
-        publish_file = (
-            publish_dir
-            /
-            "publish.json"
-        )
+        if "youtube" in platforms:
+            yt_url = PublishService._publish_youtube(state)
+            if yt_url:
+                publish_data["platforms"]["youtube"] = yt_url
 
-        with open(
-            publish_file,
-            "w",
-            encoding="utf-8"
-        ) as f:
-
-            json.dump(
-                publish_data,
-                f,
-                indent=4,
-                ensure_ascii=False
-            )
+        with open(publish_file, "w", encoding="utf-8") as f:
+            json.dump(publish_data, f, indent=4, ensure_ascii=False)
 
         return publish_data
+
+    @staticmethod
+    def _publish_youtube(state) -> str:
+        db = SessionLocal()
+        try:
+            conn = db.query(PlatformConnection).filter(
+                PlatformConnection.user_id == getattr(state, "user_id", ""),
+                PlatformConnection.platform == "youtube",
+            ).first()
+            if not conn:
+                print("No YouTube connection found for user — skipping upload.")
+                return ""
+
+            thumbnail_path = state.thumbnail_paths[0] if state.thumbnail_paths else ""
+
+            url = YouTubeUploadService.upload(
+                access_token   = conn.access_token,
+                refresh_token  = conn.refresh_token,
+                video_path     = state.video_path,
+                thumbnail_path = thumbnail_path,
+                seo_data       = state.seo_data or {},
+            )
+            print(f"YouTube upload successful: {url}")
+            return url
+        except Exception as e:
+            print(f"YouTube upload failed: {e}")
+            return ""
+        finally:
+            db.close()

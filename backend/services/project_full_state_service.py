@@ -3,6 +3,21 @@ from pathlib import Path
 from services.storage_service import StorageService
 from services.project_registry_service import ProjectRegistryService
 
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+STORAGE_DIR = BACKEND_DIR / "storage"
+BASE_URL = "http://localhost:8000"
+
+
+def _to_url(path: str) -> str:
+    if not path:
+        return ""
+    p = Path(path).resolve()
+    try:
+        rel = p.relative_to(STORAGE_DIR)
+        return f"{BASE_URL}/storage/{rel.as_posix()}"
+    except Exception:
+        return path
+
 
 class ProjectFullStateService:
 
@@ -20,6 +35,8 @@ class ProjectFullStateService:
             "style":           state.style,
             "language":        state.language,
             "mode":            state.mode,
+            "custom_script":   state.custom_script,
+            "scene_count":     state.scene_count,
             "status":          registry_entry.get("status", state.status),
             "current_step":    registry_entry.get("current_step", state.current_step),
             "progress":        registry_entry.get("progress", state.progress),
@@ -36,6 +53,13 @@ class ProjectFullStateService:
         }
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
+
+        if state.thumbnail_paths:
+            first_thumb_url = _to_url(state.thumbnail_paths[0])
+            ProjectRegistryService.update_project(
+                state.project_id,
+                {"thumbnail_url": first_thumb_url}
+            )
 
     @staticmethod
     def load(project_id: str):

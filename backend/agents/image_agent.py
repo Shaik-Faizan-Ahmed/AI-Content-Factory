@@ -16,6 +16,10 @@ from services.image_service import (
     ImageService
 )
 
+from services.project_full_state_service import (
+    ProjectFullStateService
+)
+
 
 class ImageAgent:
 
@@ -178,6 +182,9 @@ No watermark
                 print(
                     f"Saved {image_path}"
                 )
+
+                state.image_paths = list(image_paths)
+                ProjectFullStateService.save(state)
 
                 time.sleep(15)
 

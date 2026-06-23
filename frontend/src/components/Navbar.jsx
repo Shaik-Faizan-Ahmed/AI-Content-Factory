@@ -1,7 +1,28 @@
+import { useState, useRef, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
+import { useAuth } from "../context/AuthContext"
 
 function Navbar() {
     const navigate = useNavigate()
+    const { user, logout } = useAuth()
+    const [dropdownOpen, setDropdownOpen] = useState(false)
+    const dropdownRef = useRef(null)
+
+    // Close dropdown when clicking outside
+    useEffect(() => {
+        const handler = (e) => {
+            if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+                setDropdownOpen(false)
+            }
+        }
+        document.addEventListener("mousedown", handler)
+        return () => document.removeEventListener("mousedown", handler)
+    }, [])
+
+    const handleLogout = () => {
+        logout()
+        navigate("/")
+    }
 
     return (
         <nav style={{
@@ -27,35 +48,135 @@ function Navbar() {
                 position: "relative",
             }}>
 
-                <div onClick={() => navigate("/dashboard")} style={{ fontWeight: "700", fontSize: "18px", color: "rgb(12,12,12)", letterSpacing: "-0.5px", cursor: "pointer", lineHeight: "24px", userSelect: "none" }}>
+                {/* LOGO */}
+                <div
+                    onClick={() => navigate(user ? "/dashboard" : "/")}
+                    style={{ fontWeight: "700", fontSize: "18px", color: "rgb(12,12,12)", letterSpacing: "-0.5px", cursor: "pointer", lineHeight: "24px", userSelect: "none" }}
+                >
                     nova
                 </div>
 
-                <div style={{ display: "flex", gap: "32px", alignItems: "center", position: "absolute", left: "50%", transform: "translateX(-50%)" }}>
-                    {[
-                        { label: "Dashboard", path: "/dashboard" },
-                        { label: "Projects",  path: "/projects"  },
-                        { label: "Generate",  path: "/generate"  },
-                    ].map(({ label, path }) => (
-                        <a key={label} onClick={() => navigate(path)} style={{ fontSize: "11px", fontWeight: "600", letterSpacing: "0.09em", color: "rgb(12,12,12)", textDecoration: "none", lineHeight: "24px", opacity: 0.9, cursor: "pointer" }}>
-                            {label.toUpperCase()}
-                        </a>
-                    ))}
-                </div>
+                {/* CENTER NAV — only when logged in */}
+                {user && (
+                    <div style={{ display: "flex", gap: "32px", alignItems: "center", position: "absolute", left: "50%", transform: "translateX(-50%)" }}>
+                        {[
+                            { label: "Dashboard", path: "/dashboard" },
+                            { label: "Projects",  path: "/projects"  },
+                            { label: "Generate",  path: "/generate"  },
+                        ].map(({ label, path }) => (
+                            <a
+                                key={label}
+                                onClick={() => navigate(path)}
+                                style={{ fontSize: "11px", fontWeight: "600", letterSpacing: "0.09em", color: "rgb(12,12,12)", textDecoration: "none", lineHeight: "24px", opacity: 0.9, cursor: "pointer" }}
+                            >
+                                {label.toUpperCase()}
+                            </a>
+                        ))}
+                    </div>
+                )}
 
+                {/* RIGHT SIDE */}
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <button style={{ padding: "5px 14px", fontSize: "12.5px", fontWeight: "500", color: "rgb(12,12,12)", background: "transparent", border: "1px solid rgb(200,200,200)", borderRadius: "999px", cursor: "pointer", lineHeight: "20px", whiteSpace: "nowrap" }}>
-                        Enterprise Sales
-                    </button>
-                    <button style={{ padding: "5px 12px", fontSize: "12.5px", fontWeight: "500", color: "rgb(12,12,12)", background: "transparent", border: "none", cursor: "pointer", lineHeight: "20px" }}>
-                        Login
-                    </button>
-                    <button onClick={() => navigate("/generate")} style={{ padding: "5px 16px", fontSize: "12.5px", fontWeight: "600", color: "#fff", background: "rgb(12,12,12)", border: "none", borderRadius: "999px", cursor: "pointer", lineHeight: "20px", whiteSpace: "nowrap" }}>
-                        Try Nova
-                    </button>
+
+                    {user ? (
+                        /* ── LOGGED IN: account icon + dropdown ── */
+                        <div ref={dropdownRef} style={{ position: "relative" }}>
+                            <button
+                                onClick={() => setDropdownOpen(o => !o)}
+                                style={{
+                                    width: "34px",
+                                    height: "34px",
+                                    borderRadius: "50%",
+                                    border: "1.5px solid rgb(200,200,200)",
+                                    background: "rgb(12,12,12)",
+                                    color: "#fff",
+                                    fontSize: "14px",
+                                    fontWeight: "600",
+                                    cursor: "pointer",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    letterSpacing: "0px",
+                                }}
+                            >
+                                {(user.name || user.email || "U")[0].toUpperCase()}
+                            </button>
+
+                            {dropdownOpen && (
+                                <div style={{
+                                    position: "absolute",
+                                    top: "calc(100% + 8px)",
+                                    right: 0,
+                                    background: "#ffffff",
+                                    border: "1px solid rgb(230,230,230)",
+                                    borderRadius: "10px",
+                                    boxShadow: "0 8px 24px rgba(0,0,0,0.10)",
+                                    minWidth: "180px",
+                                    overflow: "hidden",
+                                    zIndex: 9999,
+                                }}>
+                                    <div style={{
+                                        padding: "12px 16px",
+                                        borderBottom: "1px solid rgb(240,240,240)",
+                                    }}>
+                                        <div style={{ fontSize: "13px", fontWeight: "600", color: "rgb(12,12,12)" }}>
+                                            {user.name || "User"}
+                                        </div>
+                                        <div style={{ fontSize: "11px", color: "rgb(130,130,130)", marginTop: "2px" }}>
+                                            {user.email}
+                                        </div>
+                                    </div>
+
+                                    <DropdownItem label="Settings" onClick={() => { navigate("/settings"); setDropdownOpen(false) }} />
+                                    <DropdownItem label="Logout" onClick={handleLogout} danger />
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        /* ── LOGGED OUT: Sign In + Sign Up ── */
+                        <>
+                            <button
+                                onClick={() => navigate("/login")}
+                                style={{ padding: "5px 14px", fontSize: "12.5px", fontWeight: "500", color: "rgb(12,12,12)", background: "transparent", border: "1px solid rgb(200,200,200)", borderRadius: "999px", cursor: "pointer", lineHeight: "20px", whiteSpace: "nowrap" }}
+                            >
+                                Sign In
+                            </button>
+                            <button
+                                onClick={() => navigate("/signup")}
+                                style={{ padding: "5px 16px", fontSize: "12.5px", fontWeight: "600", color: "#fff", background: "rgb(12,12,12)", border: "none", borderRadius: "999px", cursor: "pointer", lineHeight: "20px", whiteSpace: "nowrap" }}
+                            >
+                                Sign Up
+                            </button>
+                        </>
+                    )}
                 </div>
             </div>
         </nav>
+    )
+}
+
+function DropdownItem({ label, onClick, danger }) {
+    const [hovered, setHovered] = useState(false)
+    return (
+        <button
+            onClick={onClick}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            style={{
+                display: "block",
+                width: "100%",
+                textAlign: "left",
+                padding: "10px 16px",
+                fontSize: "13px",
+                fontWeight: "500",
+                color: danger ? "#c0392b" : "rgb(12,12,12)",
+                background: hovered ? "rgb(248,248,248)" : "transparent",
+                border: "none",
+                cursor: "pointer",
+            }}
+        >
+            {label}
+        </button>
     )
 }
 

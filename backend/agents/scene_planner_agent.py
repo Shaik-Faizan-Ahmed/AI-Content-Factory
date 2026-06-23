@@ -73,16 +73,24 @@ Script:
             )
         )
 
-        state.scene_plan = (
+        parsed = (
             JsonService.parse_json(
                 response
             )
         )
 
+        if isinstance(parsed, dict):
+            for key in ("scenes", "scene_plan", "data"):
+                if key in parsed and isinstance(parsed[key], list):
+                    parsed = parsed[key]
+                    break
+
+        state.scene_plan = parsed
+
         ScenePlanValidator.validate(
             state.scene_plan
         )
-        
+
         ProjectStateService.save_scene_plan(
             state.project_id,
             state.scene_plan
