@@ -84,7 +84,8 @@ def create_project(
         language=request.language,
         mode=request.mode,
         custom_script=request.custom_script,
-        scene_count=request.scene_count,
+        ai_model=request.ai_model,
+        subtitles=request.subtitles,
         user_id=current_user.id,
     )
     ProjectRegistryService.register_project(
@@ -135,16 +136,16 @@ def get_project_state(
     if not state:
         return project
 
-    state["audio_url"]    = to_url(state.get("audio_path", ""))
-    state["video_url"]    = to_url(state.get("video_path", ""))
-    state["subtitle_url"] = to_url(state.get("subtitle_path", ""))
-    state["image_urls"]   = [
+    state["audio_url"]      = to_url(state.get("audio_path", ""))
+    state["video_url"]      = to_url(state.get("video_path", ""))
+    state["subtitle_url"]   = to_url(state.get("subtitle_path", ""))
+    state["image_urls"]     = [
         {**img, "url": to_url(img.get("image_path", ""))}
         for img in state.get("image_paths", [])
     ]
     state["thumbnail_urls"] = [to_url(p) for p in state.get("thumbnail_paths", [])]
     first_thumb = next((to_url(p) for p in state.get("thumbnail_paths", []) if p), "")
-    state["thumbnail_url"] = first_thumb
+    state["thumbnail_url"]  = first_thumb
     return state
 
 
@@ -257,21 +258,3 @@ def get_project_assets(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     return ProjectAssetService.get_assets(project_id)
-
-
-@router.delete("/projects/{project_id}")
-def delete_project(
-    project_id: str,
-    current_user: User = Depends(get_current_user),
-):
-    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-
-    ProjectRegistryService.delete_project(project_id, user_id=current_user.id)
-
-    project_dir = STORAGE_DIR / "projects" / project_id
-    if project_dir.exists():
-        shutil.rmtree(project_dir, ignore_errors=True)
-
-    return {"status": "deleted", "project_id": project_id}

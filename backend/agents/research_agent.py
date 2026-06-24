@@ -1,28 +1,11 @@
-from models.project_state import (
-    ProjectState
-)
-
-from services.gemini_service import (
-    GeminiService
-)
-
-from services.project_status_service import (
-    ProjectStatusService
-)
+from models.project_state import ProjectState
+from services.ai_service import AIService
+from services.project_status_service import ProjectStatusService
 
 
 class ResearchAgent:
 
-    def __init__(self):
-
-        self.gemini = (
-            GeminiService()
-        )
-
-    def run(
-        self,
-        state: ProjectState
-    ) -> ProjectState:
+    def run(self, state: ProjectState) -> ProjectState:
 
         ProjectStatusService.update(
             project_id=state.project_id,
@@ -30,6 +13,8 @@ class ResearchAgent:
             current_step="research",
             progress=10
         )
+
+        ai = AIService(state.ai_model)
 
         prompt = f"""
 You are a research analyst.
@@ -46,10 +31,5 @@ Return:
 4. Sources
 """
 
-        state.research = (
-            self.gemini.generate(
-                prompt
-            )
-        )
-
+        state.research = ai.generate(prompt)
         return state

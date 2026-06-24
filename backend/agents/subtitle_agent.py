@@ -28,6 +28,11 @@ class SubtitleAgent:
             progress=75
         )
 
+        if not state.subtitles:
+            print("Subtitles disabled — skipping subtitle generation.")
+            state.subtitle_path = ""
+            return state
+
         subtitle_dir = (
             StorageService
             .get_subtitle_path(

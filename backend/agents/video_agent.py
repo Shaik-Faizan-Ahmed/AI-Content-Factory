@@ -175,18 +175,30 @@ class VideoAgent:
             "subtitles.srt"
         )
 
-        print(
-            "Burning subtitles..."
-        )
+        if state.subtitles and subtitle_file.exists():
 
-        FFmpegService.burn_subtitles(
+            print(
+                "Burning subtitles..."
+            )
 
-            temp_video,
+            FFmpegService.burn_subtitles(
 
-            subtitle_file,
+                temp_video,
 
-            final_video
-        )
+                subtitle_file,
+
+                final_video
+            )
+
+        else:
+
+            print(
+                "Subtitles disabled — skipping subtitle burn-in."
+            )
+
+            temp_video.replace(
+                final_video
+            )
 
         state.video_path = (
             str(final_video)

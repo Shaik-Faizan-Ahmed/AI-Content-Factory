@@ -3,8 +3,18 @@ import { useNavigate } from "react-router-dom"
 import Navbar from "../components/Navbar"
 import { useAuth } from "../context/AuthContext"
 
-function LandingPage() {
+function CardVideo({ src }) {
+    const [failed, setFailed] = useState(false)
+    if (failed) return null
+    return (
+        <video autoPlay muted loop playsInline onError={() => setFailed(true)}
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", zIndex: 5 }}>
+            <source src={src} type="video/mp4" />
+        </video>
+    )
+}
 
+function LandingPage() {
     const [videos, setVideos] = useState([])
     const [currentIndex, setCurrentIndex] = useState(0)
     const videoRef = useRef(null)
@@ -12,10 +22,7 @@ function LandingPage() {
     const { user } = useAuth()
 
     useEffect(() => {
-        fetch("/videos/hero/manifest.json")
-            .then(r => r.json())
-            .then(files => setVideos(files))
-            .catch(() => {})
+        fetch("/videos/hero/manifest.json").then(r => r.json()).then(files => setVideos(files)).catch(() => {})
     }, [])
 
     useEffect(() => {
@@ -25,288 +32,114 @@ function LandingPage() {
         vid.play().catch(() => {})
     }, [currentIndex, videos])
 
-    const handleVideoEnded = () => {
-        setCurrentIndex(prev => (prev + 1) % videos.length)
-    }
-
-    const handleGetStarted = () => {
-        if (user) {
-            navigate("/dashboard")
-        } else {
-            navigate("/login")
-        }
-    }
-
-    const currentSrc = videos.length > 0
-        ? `/videos/hero/${videos[currentIndex]}`
-        : null
+    const handleVideoEnded = () => setCurrentIndex(prev => (prev + 1) % videos.length)
+    const handleGetStarted = () => navigate(user ? "/dashboard" : "/login")
+    const currentSrc = videos.length > 0 ? `/videos/hero/${videos[currentIndex]}` : null
 
     return (
-        <div style={{
-            fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-            margin: 0,
-            padding: 0,
-        }}>
-
+        <div style={{ fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", margin: 0, padding: 0 }}>
             <Navbar />
-
             <div style={{ height: "56px" }} />
 
-            <div style={{
-                width: "100%",
-                boxSizing: "border-box",
-                padding: "20px",
-            }}>
-                <div style={{
-                    position: "relative",
-                    width: "100%",
-                    height: "calc(100vh - 56px - 40px)",
-                    overflow: "hidden",
-                    background: "#071e30",
-                    borderRadius: "14px",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "flex-end",
-                    padding: "0 0 48px 0",
-                    boxSizing: "border-box",
-                }}>
-
+            <div style={{ width: "100%", boxSizing: "border-box", padding: "20px" }}>
+                <div style={{ position: "relative", width: "100%", height: "calc(100vh - 56px - 40px)", overflow: "hidden", background: "#071e30", borderRadius: "14px", display: "flex", flexDirection: "column", justifyContent: "flex-end", padding: "0 0 48px 0", boxSizing: "border-box" }}>
                     {currentSrc && (
-                        <video
-                            ref={videoRef}
-                            key={currentIndex}
-                            autoPlay
-                            muted
-                            playsInline
-                            onEnded={handleVideoEnded}
-                            style={{
-                                position: "absolute",
-                                inset: 0,
-                                width: "100%",
-                                height: "100%",
-                                objectFit: "cover",
-                                zIndex: 0,
-                            }}
-                        >
+                        <video ref={videoRef} key={currentIndex} autoPlay muted playsInline onEnded={handleVideoEnded}
+                            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", zIndex: 0 }}>
                             <source src={currentSrc} type="video/mp4" />
                         </video>
                     )}
-
-                    <div style={{
-                        position: "absolute",
-                        inset: 0,
-                        background: "rgba(5, 15, 28, 0.32)",
-                        zIndex: 1,
-                        pointerEvents: "none",
-                    }} />
-
-                    <div style={{
-                        position: "absolute",
-                        bottom: 0,
-                        left: 0,
-                        right: 0,
-                        height: "260px",
-                        background: "linear-gradient(to top, rgba(4,12,24,0.80) 0%, transparent 100%)",
-                        zIndex: 2,
-                        pointerEvents: "none",
-                    }} />
-
-                    <div style={{
-                        position: "relative",
-                        zIndex: 3,
-                        display: "flex",
-                        alignItems: "flex-end",
-                        justifyContent: "space-between",
-                        padding: "0 48px",
-                        width: "100%",
-                        boxSizing: "border-box",
-                    }}>
-
+                    <div style={{ position: "absolute", inset: 0, background: "rgba(5, 15, 28, 0.32)", zIndex: 1, pointerEvents: "none" }} />
+                    <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: "260px", background: "linear-gradient(to top, rgba(4,12,24,0.80) 0%, transparent 100%)", zIndex: 2, pointerEvents: "none" }} />
+                    <div style={{ position: "relative", zIndex: 3, display: "flex", alignItems: "flex-end", justifyContent: "space-between", padding: "0 48px", width: "100%", boxSizing: "border-box" }}>
                         <div style={{ maxWidth: "520px" }}>
-                            <h1 style={{
-                                fontSize: "clamp(36px, 4.2vw, 56px)",
-                                fontWeight: "700",
-                                color: "#ffffff",
-                                lineHeight: 1.06,
-                                letterSpacing: "-1.5px",
-                                margin: "0 0 28px 0",
-                            }}>
+                            <h1 style={{ fontSize: "clamp(36px, 4.2vw, 56px)", fontWeight: "700", color: "#ffffff", lineHeight: 1.06, letterSpacing: "-1.5px", margin: "0 0 28px 0" }}>
                                 Building AI to<br />Create the World
                             </h1>
-
-                            <button
-                                onClick={handleGetStarted}
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "6px",
-                                    padding: "10px 20px",
-                                    fontSize: "13.5px",
-                                    fontWeight: "500",
-                                    color: "#0a0a0a",
-                                    background: "#ffffff",
-                                    border: "none",
-                                    borderRadius: "6px",
-                                    cursor: "pointer",
-                                }}
-                            >
+                            <button onClick={handleGetStarted} style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "10px 20px", fontSize: "13.5px", fontWeight: "500", color: "#0a0a0a", background: "#ffffff", border: "none", borderRadius: "6px", cursor: "pointer" }}>
                                 {user ? "Go to Dashboard" : "Get Started"}
                                 <span style={{ fontSize: "15px" }}>›</span>
                             </button>
                         </div>
-
-                        <div style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "14px",
-                            alignItems: "flex-start",
-                            paddingBottom: "4px",
-                        }}>
-                            {[
-                                "NOVA CHARACTERS",
-                                "CONTENT PIPELINE",
-                                "VOICE AND SCRIPT",
-                                "PUBLISH EVERYWHERE",
-                            ].map(item => (
-                                <a key={item} href="#" style={{
-                                    fontSize: "11px",
-                                    fontWeight: "600",
-                                    letterSpacing: "0.1em",
-                                    color: "rgba(255,255,255,0.70)",
-                                    textDecoration: "none",
-                                }}
+                        <div style={{ display: "flex", flexDirection: "column", gap: "14px", alignItems: "flex-start", paddingBottom: "4px" }}>
+                            {["NOVA CHARACTERS", "CONTENT PIPELINE", "VOICE AND SCRIPT", "PUBLISH EVERYWHERE"].map(item => (
+                                <a key={item} href="#" style={{ fontSize: "11px", fontWeight: "600", letterSpacing: "0.1em", color: "rgba(255,255,255,0.70)", textDecoration: "none" }}
                                     onMouseEnter={e => e.target.style.color = "#ffffff"}
-                                    onMouseLeave={e => e.target.style.color = "rgba(255,255,255,0.70)"}
-                                >
+                                    onMouseLeave={e => e.target.style.color = "rgba(255,255,255,0.70)"}>
                                     {item}
                                 </a>
                             ))}
                         </div>
-
                     </div>
                 </div>
             </div>
 
-            <div style={{
-                width: "100%",
-                height: "100vh",
-                background: "#fdf0f3",
-                padding: "60px 40px",
-                boxSizing: "border-box",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-            }}>
+            <div style={{ width: "100%", height: "100vh", background: "#fdf0f3", padding: "60px 40px", boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ width: "100%", maxWidth: "1600px", display: "flex", flexDirection: "column", alignItems: "center", height: "167.2px", justifyContent: "center" }}>
+                    <h2 style={{ textAlign: "center", fontFamily: "Georgia, serif", fontWeight: "400", fontSize: "56px", color: "#2b0f12", margin: "0 0 18px 0", letterSpacing: "-0.5px", maxWidth: "832px", WebkitFontSmoothing: "antialiased" }}>
+                        From Idea to Published Video
+                    </h2>
+                    <p style={{ textAlign: "center", fontSize: "18px", fontWeight: "400", color: "#3a2326", maxWidth: "832px", margin: "0", lineHeight: 1.5, WebkitFontSmoothing: "antialiased" }}>
+                        One workflow that researches, writes, creates, optimizes, and publishes content for you.
+                    </p>
+                </div>
 
-              <div style={{
-                width: "100%",
-                maxWidth: "1600px",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                height: "167.2px",
-                justifyContent: "center",
-              }}>
+                <div style={{ height: "40px" }} />
 
-                <h2 style={{
-                    textAlign: "center",
-                    fontFamily: "Georgia, serif",
-                    fontWeight: "400",
-                    fontSize: "56px",
-                    color: "#2b0f12",
-                    margin: "0 0 18px 0",
-                    letterSpacing: "-0.5px",
-                    maxWidth: "832px",
-                    WebkitFontSmoothing: "antialiased",
-                }}>
-                    From Idea to Published Video
-                </h2>
+                <div style={{ width: "100%", maxWidth: "1600px", display: "flex", flexDirection: "column", alignItems: "center" }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "24px", width: "1680px", maxWidth: "100%", height: "476.425px" }}>
 
-                <p style={{
-                    textAlign: "center",
-                    fontSize: "18px",
-                    fontWeight: "400",
-                    color: "#3a2326",
-                    maxWidth: "832px",
-                    margin: "0",
-                    lineHeight: 1.5,
-                    WebkitFontSmoothing: "antialiased",
-                }}>
-                    One workflow that researches, writes, creates, optimizes, and publishes content for you.
-                </p>
-
-              </div>
-
-              <div style={{ height: "40px" }} />
-
-              <div style={{
-                width: "100%",
-                maxWidth: "1600px",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-              }}>
-
-                <div style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(3, 1fr)",
-                    gap: "24px",
-                    width: "1680px",
-                    maxWidth: "100%",
-                    height: "476.425px",
-                }}>
-
-                    <div style={{ background: "#ebeaea", borderRadius: "16px", padding: "20px", boxSizing: "border-box", display: "flex", flexDirection: "column", height: "100%" }}>
-                        <div style={{ background: "#e3e1fb", borderRadius: "10px", overflow: "hidden", flex: 1, minHeight: 0, marginBottom: "20px", position: "relative", boxShadow: "0 8px 24px rgba(0,0,0,0.08)", display: "flex", flexDirection: "column" }}>
-                            <div style={{ height: "36px", flexShrink: 0, background: "repeating-linear-gradient(115deg, #c9c6f7 0px, #c9c6f7 3px, #e3e1fb 3px, #e3e1fb 7px)" }} />
-                            <div style={{ height: "38px", flexShrink: 0, background: "#f7f7f5", display: "flex", alignItems: "center", gap: "14px", padding: "0 16px", fontSize: "15px", color: "#999" }}>
-                                <span>⌂</span><span>≡</span><span>◔</span>
-                            </div>
-                            <div style={{ background: "#ffffff", flex: 1, padding: "20px 22px", overflow: "hidden" }}>
-                                <div style={{ fontSize: "15px", fontWeight: "600", color: "#1a1a1a", marginBottom: "10px", lineHeight: 1.3 }}>How Black Holes Bend Light...</div>
-                                <div style={{ fontSize: "12px", fontWeight: "700", color: "#2f9e44", marginBottom: "8px" }}>Narrator</div>
-                                <div style={{ fontSize: "12.5px", color: "#555", lineHeight: 1.65 }}>Somewhere in the depths of space, gravity grows so strong that not even light can escape. These are the universe's most mysterious objects — and today we're diving into how they actually work, what happens at</div>
-                            </div>
-                        </div>
-                        <h3 style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "20px", fontWeight: "600", color: "#1a1a1a", margin: "0 0 6px 0" }}>Research &amp; Script Automatically</h3>
-                        <p style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "16px", fontWeight: "400", color: "#555", lineHeight: 1.5, margin: 0 }}>Turn a simple idea into a researched script without writing a single word.</p>
-                    </div>
-
-                    <div style={{ background: "#ebeaea", borderRadius: "16px", padding: "20px", boxSizing: "border-box", display: "flex", flexDirection: "column", height: "100%" }}>
-                        <div style={{ background: "linear-gradient(135deg, #6b1530 0%, #4a0f22 100%)", borderRadius: "10px", flex: 1, minHeight: 0, marginBottom: "20px", position: "relative", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                            <div style={{ width: "82%", height: "66%", borderRadius: "8px", overflow: "hidden", position: "relative", background: "linear-gradient(160deg, #4a4a4a 0%, #2a2a2a 100%)" }}>
-                                <div style={{ position: "absolute", top: "18%", left: "50%", transform: "translateX(-50%)", width: "88px", height: "88px", borderRadius: "50%", background: "#c79b7a" }} />
-                                <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "10px 14px", background: "linear-gradient(to top, rgba(0,0,0,0.55), transparent)" }}>
-                                    <div style={{ color: "#fff", fontSize: "13px", fontWeight: "600", borderLeft: "2px solid #fff", paddingLeft: "8px" }}>Maya Chen</div>
+                        <div style={{ background: "#ebeaea", borderRadius: "16px", padding: "20px", boxSizing: "border-box", display: "flex", flexDirection: "column", height: "100%" }}>
+                            <div style={{ background: "#e3e1fb", borderRadius: "10px", overflow: "hidden", flex: 1, minHeight: 0, marginBottom: "20px", position: "relative", boxShadow: "0 8px 24px rgba(0,0,0,0.08)", display: "flex", flexDirection: "column" }}>
+                                <div style={{ height: "36px", flexShrink: 0, background: "#e3e1fb" }} />
+                                <div style={{ height: "38px", flexShrink: 0, background: "#f7f7f5", display: "flex", alignItems: "center", gap: "14px", padding: "0 16px", fontSize: "15px", color: "#999" }}>
+                                    <span>⌂</span><span>≡</span><span>◔</span>
+                                </div>
+                                <div style={{ background: "#ffffff", flex: 1, padding: "20px 22px", overflow: "hidden", position: "relative" }}>
+                                    <div style={{ fontSize: "15px", fontWeight: "600", color: "#1a1a1a", marginBottom: "10px", lineHeight: 1.3 }}>How Black Holes Bend Light...</div>
+                                    <div style={{ fontSize: "12px", fontWeight: "700", color: "#2f9e44", marginBottom: "8px" }}>Narrator</div>
+                                    <div style={{ fontSize: "12.5px", color: "#555", lineHeight: 1.65 }}>Somewhere in the depths of space, gravity grows so strong that not even light can escape. These are the universe's most mysterious objects — and today we're diving into how they actually work, what happens at</div>
+                                    <CardVideo src="/videos/cards/card1.mp4" />
                                 </div>
                             </div>
+                            <h3 style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "20px", fontWeight: "600", color: "#1a1a1a", margin: "0 0 6px 0" }}>Research &amp; Script Automatically</h3>
+                            <p style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "16px", fontWeight: "400", color: "#555", lineHeight: 1.5, margin: 0 }}>Turn a simple idea into a researched script without writing a single word.</p>
                         </div>
-                        <h3 style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "20px", fontWeight: "600", color: "#1a1a1a", margin: "0 0 6px 0" }}>Create Complete Videos</h3>
-                        <p style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "16px", fontWeight: "400", color: "#555", lineHeight: 1.5, margin: 0 }}>Generate visuals, narration, subtitles, and a finished video from one workflow.</p>
-                    </div>
 
-                    <div style={{ background: "#ebeaea", borderRadius: "16px", padding: "20px", boxSizing: "border-box", display: "flex", flexDirection: "column", height: "100%" }}>
-                        <div style={{ borderRadius: "10px", flex: 1, minHeight: 0, marginBottom: "20px", overflow: "hidden", position: "relative", background: "linear-gradient(180deg, #cfd8df 0%, #b7c2cb 35%, #9aa6ad 100%)" }}>
-                            <div style={{ position: "absolute", bottom: "20px", left: "50%", transform: "translateX(-50%)", width: "70px", height: "170px" }}>
-                                <div style={{ width: "44px", height: "44px", borderRadius: "50%", background: "#f0c8a0", margin: "0 auto 4px auto" }} />
-                                <div style={{ width: "56px", height: "60px", borderRadius: "14px", background: "#e8973e", margin: "0 auto" }} />
-                                <div style={{ width: "50px", height: "55px", background: "#5b6b78", margin: "0 auto", borderRadius: "0 0 8px 8px" }} />
+                        <div style={{ background: "#ebeaea", borderRadius: "16px", padding: "20px", boxSizing: "border-box", display: "flex", flexDirection: "column", height: "100%" }}>
+                            <div style={{ background: "linear-gradient(135deg, #6b1530 0%, #4a0f22 100%)", borderRadius: "10px", flex: 1, minHeight: 0, marginBottom: "20px", position: "relative", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                                <div style={{ width: "82%", height: "66%", borderRadius: "8px", overflow: "hidden", position: "relative", background: "linear-gradient(160deg, #4a4a4a 0%, #2a2a2a 100%)" }}>
+                                    <div style={{ position: "absolute", top: "18%", left: "50%", transform: "translateX(-50%)", width: "88px", height: "88px", borderRadius: "50%", background: "#c79b7a" }} />
+                                    <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "10px 14px", background: "linear-gradient(to top, rgba(0,0,0,0.55), transparent)" }}>
+                                        <div style={{ color: "#fff", fontSize: "13px", fontWeight: "600", borderLeft: "2px solid #fff", paddingLeft: "8px" }}>Maya Chen</div>
+                                    </div>
+                                    <CardVideo src="/videos/cards/card2.mp4" />
+                                </div>
                             </div>
-                            <div style={{ position: "absolute", top: "16px", left: "16px", fontSize: "11px", color: "#fff", background: "rgba(0,0,0,0.35)", padding: "4px 10px", borderRadius: "6px", fontWeight: "600", letterSpacing: "0.04em" }}>↑ Departure</div>
+                            <h3 style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "20px", fontWeight: "600", color: "#1a1a1a", margin: "0 0 6px 0" }}>Create Complete Videos</h3>
+                            <p style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "16px", fontWeight: "400", color: "#555", lineHeight: 1.5, margin: 0 }}>Generate visuals, narration, subtitles, and a finished video from one workflow.</p>
                         </div>
-                        <h3 style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "20px", fontWeight: "600", color: "#1a1a1a", margin: "0 0 6px 0" }}>Optimize &amp; Publish</h3>
-                        <p style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "16px", fontWeight: "400", color: "#555", lineHeight: 1.5, margin: 0 }}>Generate thumbnails, titles, descriptions, and publish across platforms.</p>
+
+                        <div style={{ background: "#ebeaea", borderRadius: "16px", padding: "20px", boxSizing: "border-box", display: "flex", flexDirection: "column", height: "100%" }}>
+                            <div style={{ borderRadius: "10px", flex: 1, minHeight: 0, marginBottom: "20px", overflow: "hidden", position: "relative", background: "linear-gradient(180deg, #cfd8df 0%, #b7c2cb 35%, #9aa6ad 100%)" }}>
+                                <div style={{ position: "absolute", bottom: "20px", left: "50%", transform: "translateX(-50%)", width: "70px", height: "170px" }}>
+                                    <div style={{ width: "44px", height: "44px", borderRadius: "50%", background: "#f0c8a0", margin: "0 auto 4px auto" }} />
+                                    <div style={{ width: "56px", height: "60px", borderRadius: "14px", background: "#e8973e", margin: "0 auto" }} />
+                                    <div style={{ width: "50px", height: "55px", background: "#5b6b78", margin: "0 auto", borderRadius: "0 0 8px 8px" }} />
+                                </div>
+                                <div style={{ position: "absolute", top: "16px", left: "16px", fontSize: "11px", color: "#fff", background: "rgba(0,0,0,0.35)", padding: "4px 10px", borderRadius: "6px", fontWeight: "600", letterSpacing: "0.04em" }}>↑ Departure</div>
+                                <CardVideo src="/videos/cards/card3.mp4" />
+                            </div>
+                            <h3 style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "20px", fontWeight: "600", color: "#1a1a1a", margin: "0 0 6px 0" }}>Optimize &amp; Publish</h3>
+                            <p style={{ fontFamily: "system-ui, Roboto, Arial, sans-serif", fontSize: "16px", fontWeight: "400", color: "#555", lineHeight: 1.5, margin: 0 }}>Generate thumbnails, titles, descriptions, and publish across platforms.</p>
+                        </div>
+
                     </div>
-
                 </div>
-              </div>
-
             </div>
 
             <UseCasesSection />
             <CreateContentSection />
-
         </div>
     )
 }
@@ -337,9 +170,7 @@ function UseCaseCard({ title, subtitle, img }) {
 
 function UseCasesSection() {
     const scrollRef = useRef(null)
-    const scrollByAmount = (dir) => {
-        scrollRef.current?.scrollBy({ left: dir * 340, behavior: "smooth" })
-    }
+    const scrollByAmount = (dir) => scrollRef.current?.scrollBy({ left: dir * 340, behavior: "smooth" })
     return (
         <div style={{ width: "100%", background: "#2b0f12", padding: "80px 40px", boxSizing: "border-box" }}>
             <h2 style={{ textAlign: "center", fontFamily: "Georgia, serif", fontWeight: "400", fontSize: "48px", color: "#ffffff", margin: "0 0 16px 0" }}>Built for Every Kind of Creator</h2>

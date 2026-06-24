@@ -1,39 +1,14 @@
-from models.project_state import (
-    ProjectState
-)
+from models.project_state import ProjectState
+from services.ai_service import AIService
+from services.json_service import JsonService
+from services.scene_plan_validator import ScenePlanValidator
+from services.project_state_service import ProjectStateService
+from services.project_status_service import ProjectStatusService
 
-from services.gemini_service import (
-    GeminiService
-)
-
-from services.json_service import (
-    JsonService
-)
-
-from services.scene_plan_validator import (
-    ScenePlanValidator
-)
-
-from services.project_state_service import (
-    ProjectStateService
-)
-
-from services.project_status_service import (
-    ProjectStatusService
-)
 
 class ScenePlannerAgent:
 
-    def __init__(self):
-
-        self.gemini = (
-            GeminiService()
-        )
-
-    def run(
-        self,
-        state: ProjectState
-    ) -> ProjectState:
+    def run(self, state: ProjectState) -> ProjectState:
 
         ProjectStatusService.update(
             project_id=state.project_id,
@@ -41,6 +16,8 @@ class ScenePlannerAgent:
             current_step="scene_planning",
             progress=30
         )
+
+        ai = AIService(state.ai_model)
 
         prompt = f"""
 You are a scene planning expert.
@@ -67,17 +44,9 @@ Script:
 {state.script}
 """
 
-        response = (
-            self.gemini.generate(
-                prompt
-            )
-        )
+        response = ai.generate(prompt)
 
-        parsed = (
-            JsonService.parse_json(
-                response
-            )
-        )
+        parsed = JsonService.parse_json(response)
 
         if isinstance(parsed, dict):
             for key in ("scenes", "scene_plan", "data"):
@@ -86,13 +55,6 @@ Script:
                     break
 
         state.scene_plan = parsed
-
-        ScenePlanValidator.validate(
-            state.scene_plan
-        )
-
-        ProjectStateService.save_scene_plan(
-            state.project_id,
-            state.scene_plan
-        )
+        ScenePlanValidator.validate(state.scene_plan)
+        ProjectStateService.save_scene_plan(state.project_id, state.scene_plan)
         return state

@@ -1,28 +1,12 @@
-from models.project_state import (
-    ProjectState
-)
-
-from services.gemini_service import (
-    GeminiService
-)
-
-from services.project_status_service import (
-    ProjectStatusService
-)
+from models.project_state import ProjectState
+from services.ai_service import AIService
+from services.ollama_service import OllamaService
+from services.project_status_service import ProjectStatusService
 
 
 class ScriptAgent:
 
-    def __init__(self):
-
-        self.gemini = (
-            GeminiService()
-        )
-
-    def run(
-        self,
-        state: ProjectState
-    ) -> ProjectState:
+    def run(self, state: ProjectState) -> ProjectState:
 
         ProjectStatusService.update(
             project_id=state.project_id,
@@ -35,167 +19,32 @@ class ScriptAgent:
             state.script = state.custom_script.strip()
             return state
 
+        ai = AIService(state.ai_model)
+
         duration_rules = {
-
-            30: (
-                "Maximum 80 words.\n"
-                "Exactly 3 scenes."
-            ),
-
-            60: (
-                "Maximum 150 words.\n"
-                "Exactly 5 scenes."
-            ),
-
-            90: (
-                "Maximum 220 words.\n"
-                "Exactly 7 scenes."
-            ),
-
-            180: (
-                "Maximum 450 words.\n"
-                "Exactly 10 scenes."
-            ),
-
-            300: (
-                "Maximum 700 words.\n"
-                "Exactly 15 scenes."
-            ),
-
-            600: (
-                "Maximum 1400 words.\n"
-                "Exactly 20 scenes."
-            )
+            30:  "Maximum 80 words.\nExactly 3 scenes.",
+            60:  "Maximum 150 words.\nExactly 5 scenes.",
+            90:  "Maximum 220 words.\nExactly 7 scenes.",
+            180: "Maximum 450 words.\nExactly 10 scenes.",
+            300: "Maximum 700 words.\nExactly 15 scenes.",
+            600: "Maximum 1400 words.\nExactly 20 scenes.",
         }
 
         style_rules = {
-
-            "educational":
-            """
-Educational tone, like a teacher.
-
-Structure: Hook -> Explain the concept clearly -> Simple examples -> Summary.
-
-Use simple, clear language.
-
-Focus on teaching, not entertaining.
-""",
-
-            "documentary":
-            """
-Documentary narrative style, like a Netflix documentary.
-
-Structure: Cinematic hook -> Narrative journey -> Key facts -> Powerful ending.
-
-Professional, dramatic, cinematic tone.
-
-Fact driven storytelling.
-""",
-
-            "storytelling":
-            """
-Storytelling style, like a story narrator.
-
-Structure: Introduce a character or scenario -> Present a problem -> Take the viewer on a journey -> Resolve it.
-
-Emotional, engaging, curious tone.
-""",
-
-            "news":
-            """
-News & commentary style, like a news anchor.
-
-Structure: Headline -> Key facts -> Analysis -> Conclusion.
-
-Professional, journalistic, current-events tone.
-""",
-
-            "product_ad":
-            """
-Product advertisement style, like a marketing expert.
-
-Structure: Problem -> Solution -> Benefits -> Call to action.
-
-Persuasive, high energy, marketing tone.
-
-End with a strong call to action.
-""",
-
-            "podcast":
-            """
-Podcast host style.
-
-Structure: Introduce the topic -> Discuss it naturally -> Share an opinion -> Give a takeaway.
-
-Conversational, relaxed, natural speaking tone, like talking to a friend.
-""",
-
-            "motivational":
-            """
-Motivational speaker style.
-
-Structure: Pain -> Challenge -> Mindset shift -> Motivation.
-
-Powerful, inspirational, emotionally charged tone.
-
-Push the viewer toward action.
-""",
-
-            "listicle":
-            """
-Listicle style, like a Top 10 YouTube channel.
-
-Structure: Quick intro -> Point 1 -> Point 2 -> Point 3 (continue as needed) -> Conclusion.
-
-Fast, organized, easy to follow tone.
-
-Number each point clearly inside the narration (e.g. "Number one...").
-""",
-
-            "comparison":
-            """
-Comparison style, like a product reviewer.
-
-Structure: Introduction -> Feature comparison -> Pros -> Cons -> Verdict.
-
-Objective, analytical, balanced tone.
-""",
-
-            "brainrot":
-            """
-GenZ brainrot style. Maximum chaos, maximum internet brain-rot energy.
-
-Structure: Unhinged hook -> rapid-fire chaotic explanation of the topic -> random meme tangents -> abrupt absurd conclusion.
-
-Use viral GenZ slang naturally and frequently: skibidi, gyat, rizz, sigma, fanum tax, no cap, bussin, mewing, NPC behavior, Ohio, sigma grindset, sussy, brain rot, edge, "and that's on", "it's giving", "literally shaking".
-
-Short, punchy, chaotic sentences. Ironic, exaggerated, meme-driven hype.
-
-IMPORTANT: still actually explain the real topic accurately underneath all the slang. The brain rot is the delivery style, not a replacement for the real information.
-
-Do not repeat the same slang word over and over, mix it up naturally.
-"""
+            "educational":  "Educational tone, like a teacher.\nStructure: Hook -> Explain the concept clearly -> Simple examples -> Summary.\nUse simple, clear language.",
+            "documentary":  "Documentary narrative style, like a Netflix documentary.\nStructure: Cinematic hook -> Narrative journey -> Key facts -> Powerful ending.\nProfessional, dramatic, cinematic tone.",
+            "storytelling": "Storytelling style, like a story narrator.\nStructure: Introduce a character or scenario -> Present a problem -> Take the viewer on a journey -> Resolve it.\nEmotional, engaging, curious tone.",
+            "news":         "News & commentary style, like a news anchor.\nStructure: Headline -> Key facts -> Analysis -> Conclusion.\nProfessional, journalistic tone.",
+            "product_ad":   "Product advertisement style.\nStructure: Problem -> Solution -> Benefits -> Call to action.\nPersuasive, high energy tone. End with a strong call to action.",
+            "podcast":      "Podcast host style.\nStructure: Introduce the topic -> Discuss it naturally -> Share an opinion -> Give a takeaway.\nConversational, relaxed tone.",
+            "motivational": "Motivational speaker style.\nStructure: Pain -> Challenge -> Mindset shift -> Motivation.\nPowerful, inspirational, emotionally charged tone.",
+            "listicle":     "Listicle style, like a Top 10 YouTube channel.\nStructure: Quick intro -> Point 1 -> Point 2 -> Point 3 -> Conclusion.\nFast, organized, easy to follow tone.",
+            "comparison":   "Comparison style, like a product reviewer.\nStructure: Introduction -> Feature comparison -> Pros -> Cons -> Verdict.\nObjective, analytical, balanced tone.",
+            "brainrot":     "GenZ brainrot style. Maximum chaos, maximum internet brain-rot energy.\nUse viral GenZ slang: skibidi, gyat, rizz, sigma, fanum tax, no cap, bussin, mewing, NPC behavior, Ohio, sigma grindset.\nShort, punchy, chaotic sentences. Still accurately explain the real topic underneath all the slang.",
         }
 
-        duration_instruction = (
-            duration_rules.get(
-                state.duration,
-                duration_rules[60]
-            )
-        )
-
-        if state.scene_count and state.scene_count > 0:
-            lines = duration_instruction.split("\n")
-            lines = [l for l in lines if "scenes" not in l.lower()]
-            lines.append(f"Exactly {state.scene_count} scenes.")
-            duration_instruction = "\n".join(lines)
-
-        style_instruction = (
-            style_rules.get(
-                state.video_type.lower(),
-                style_rules["educational"]
-            )
-        )
+        duration_instruction = duration_rules.get(state.duration, duration_rules[60])
+        style_instruction = style_rules.get(state.video_type.lower(), style_rules["educational"])
 
         prompt = f"""
 You are a professional script writer.
@@ -239,10 +88,5 @@ Research:
 {state.research}
 """
 
-        state.script = (
-            self.gemini.generate(
-                prompt
-            )
-        )
-
+        state.script = ai.generate(prompt)
         return state
