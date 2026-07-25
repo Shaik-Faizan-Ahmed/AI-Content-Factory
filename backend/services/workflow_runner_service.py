@@ -1,30 +1,10 @@
-import threading
+from dataclasses import asdict
 
-from workflows.content_workflow import (
-    ContentWorkflow
-)
+from tasks.pipeline_tasks import run_pipeline_task
 
 
 class WorkflowRunnerService:
 
     @staticmethod
-    def start(
-        state
-    ):
-
-        workflow = (
-            ContentWorkflow()
-        )
-
-        thread = threading.Thread(
-
-            target=workflow.run,
-
-            args=(state,),
-
-            daemon=True
-        )
-
-        thread.start()
-
-        return thread
+    def start(state):
+        run_pipeline_task.delay(asdict(state))

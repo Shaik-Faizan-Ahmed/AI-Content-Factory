@@ -6,28 +6,25 @@ from moviepy import (
     concatenate_videoclips
 )
 
-from models.project_state import (
-    ProjectState
-)
+from models.project_state import ProjectState
+from services.storage_service import StorageService
+from services.ffmpeg_service import FFmpegService
+from services.project_status_service import ProjectStatusService
 
-from services.storage_service import (
-    StorageService
-)
+TARGET_W = 1920
+TARGET_H = 1080
+WORDS_PER_SECOND = 2.5
+MIN_SCENE_DURATION = 3
 
-from services.ffmpeg_service import (
-    FFmpegService
-)
 
-from services.project_status_service import (
-    ProjectStatusService
-)
+def _duration_from_narration(narration: str) -> int:
+    words = len(narration.split())
+    return max(MIN_SCENE_DURATION, int(words / WORDS_PER_SECOND))
+
 
 class VideoAgent:
 
-    def run(
-        self,
-        state: ProjectState
-    ) -> ProjectState:
+    def run(self, state: ProjectState) -> ProjectState:
 
         ProjectStatusService.update(
             project_id=state.project_id,
@@ -36,173 +33,77 @@ class VideoAgent:
             progress=80
         )
 
-        project_dir = (
-            StorageService
-            .get_project_path(
-                state.project_id
-            )
-        )
+        project_dir = StorageService.get_project_path(state.project_id)
+        video_dir   = StorageService.get_video_path(state.project_id)
 
-        video_dir = (
-            StorageService
-            .get_video_path(
-                state.project_id
-            )
-        )
-
-        scene_plan_path = (
-            project_dir
-            /
-            "scene_plan.json"
-        )
-
-        with open(
-            scene_plan_path,
-            "r",
-            encoding="utf-8"
-        ) as f:
-
+        scene_plan_path = project_dir / "scene_plan.json"
+        with open(scene_plan_path, "r", encoding="utf-8") as f:
             scene_plan = json.load(f)
 
         clips = []
 
         for scene in scene_plan:
+            scene_number = scene["scene_number"]
+            duration     = scene.get("duration", 0)
 
-            scene_number = (
-                scene["scene_number"]
-            )
+            # Guard: never use a 0s duration — recalculate from narration
+            if not duration or duration <= 0:
+                narration = scene.get("narration", "")
+                duration  = _duration_from_narration(narration)
+                print(f"[VideoAgent] Scene {scene_number} had 0s duration — recalculated to {duration}s from narration")
 
-            duration = (
-                scene["duration"]
-            )
-
-            image_path = (
-                project_dir
-                /
-                "images"
-                /
-                f"scene_{scene_number}.png"
-            )
+            image_path = project_dir / "images" / f"scene_{scene_number}.png"
 
             if not image_path.exists():
-
-                print(
-                    f"Missing image:"
-                    f" {image_path}"
-                )
-
+                print(f"[VideoAgent] Missing image: {image_path} — skipping scene {scene_number}")
                 continue
 
-            clip = (
-                ImageClip(
-                    str(image_path)
+            try:
+                clip = (
+                    ImageClip(str(image_path))
+                    .with_duration(duration)
+                    .resized((TARGET_W, TARGET_H))
                 )
-                .with_duration(
-                    duration
-                )
-            )
-
-            clips.append(
-                clip
-            )
+                clips.append(clip)
+                print(f"[VideoAgent] Scene {scene_number} added ({duration}s)")
+            except Exception as e:
+                print(f"[VideoAgent] Failed to load scene {scene_number}: {e} — skipping")
+                continue
 
         if not clips:
+            raise ValueError("No image clips found — cannot assemble video.")
 
-            raise ValueError(
-                "No image clips found."
-            )
+        video = concatenate_videoclips(clips, method="compose")
 
-        video = (
-            concatenate_videoclips(
-                clips,
-                method="compose"
-            )
-        )
+        audio_path = project_dir / "audio" / "narration.wav"
+        if not audio_path.exists():
+            raise FileNotFoundError(f"Audio file not found: {audio_path}")
 
-        audio_path = (
-            project_dir
-            /
-            "audio"
-            /
-            "narration.wav"
-        )
+        audio = AudioFileClip(str(audio_path))
+        video = video.with_audio(audio)
 
-        audio = (
-            AudioFileClip(
-                str(audio_path)
-            )
-        )
+        temp_video  = video_dir / "video_no_subs.mp4"
+        final_video = video_dir / "final_video.mp4"
 
-        video = (
-            video
-            .with_audio(
-                audio
-            )
-        )
-
-        temp_video = (
-            video_dir
-            /
-            "video_no_subs.mp4"
-        )
-
-        final_video = (
-            video_dir
-            /
-            "final_video.mp4"
-        )
-
-        print(
-            "Rendering video..."
-        )
+        print("[VideoAgent] Rendering video...")
 
         video.write_videofile(
-
             str(temp_video),
-
             fps=24,
-
             codec="libx264",
-
             audio_codec="aac"
         )
 
-        subtitle_file = (
-            project_dir
-            /
-            "subtitles"
-            /
-            "subtitles.srt"
-        )
+        subtitle_file = project_dir / "subtitles" / "subtitles.srt"
 
         if state.subtitles and subtitle_file.exists():
-
-            print(
-                "Burning subtitles..."
-            )
-
-            FFmpegService.burn_subtitles(
-
-                temp_video,
-
-                subtitle_file,
-
-                final_video
-            )
-
+            print("[VideoAgent] Burning subtitles...")
+            FFmpegService.burn_subtitles(temp_video, subtitle_file, final_video)
         else:
+            print("[VideoAgent] Subtitles disabled — skipping.")
+            temp_video.replace(final_video)
 
-            print(
-                "Subtitles disabled — skipping subtitle burn-in."
-            )
-
-            temp_video.replace(
-                final_video
-            )
-
-        state.video_path = (
-            str(final_video)
-        )
+        state.video_path = str(final_video)
 
         ProjectStatusService.update(
             project_id=state.project_id,
@@ -211,9 +112,5 @@ class VideoAgent:
             progress=85
         )
 
-        print(
-            f"Video saved:"
-            f" {final_video}"
-        )
-
+        print(f"[VideoAgent] Video saved: {final_video}")
         return state

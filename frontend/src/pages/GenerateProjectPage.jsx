@@ -164,6 +164,7 @@ function GenerateProjectPage() {
     const [language, setLanguage] = useState("English")
 
     const [style, setStyle] = useState("Anime")
+    const [imageSource, setImageSource] = useState("ai")
     const [voiceOpen, setVoiceOpen] = useState(false)
     const [voiceSearch, setVoiceSearch] = useState("")
     const [voice, setVoice] = useState("Narrator")
@@ -212,6 +213,7 @@ function GenerateProjectPage() {
                 mode,
                 custom_script: scriptMode === "Custom Script" ? customScript.trim() : null,
                 ai_model: aiModel.toLowerCase().replace(/ /g, "_"),
+                image_source: imageSource,
                 subtitles: subtitlesOn,
             }
             const result = await createProject(payload)
@@ -451,6 +453,29 @@ function GenerateProjectPage() {
                         <GroupCard title="Visual & Voice">
 
                             <div>
+                                <SectionLabel small>Image Source</SectionLabel>
+                                <div style={{ display: "inline-flex", background: "#f3f3f3", border: "1px solid #e5e5e5", borderRadius: "10px", padding: "4px", width: "100%", boxSizing: "border-box" }}>
+                                    {[
+                                        { key: "ai",   label: "AI Generated", hint: "Creative, stylized" },
+                                        { key: "real", label: "Real Photos",   hint: "Google Image Search" },
+                                    ].map(({ key, label, hint }) => {
+                                        const active = imageSource === key
+                                        return (
+                                            <button key={key} onClick={() => setImageSource(key)} style={{ flex: 1, fontSize: "13px", fontWeight: "700", padding: "10px 0", borderRadius: "7px", border: "none", cursor: "pointer", background: active ? "#1a1a1a" : "transparent", color: active ? "#ffffff" : "#1a1a1a", transition: "all 0.15s ease", display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" }}>
+                                                {label}
+                                                <span style={{ fontSize: "10px", fontWeight: "500", opacity: 0.6 }}>{hint}</span>
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+                                {imageSource === "real" && (
+                                    <p style={{ fontSize: "11.5px", color: "#999", margin: "8px 0 0 0", lineHeight: 1.5 }}>
+                                        Uses Google Image Search. Falls back to AI generation if no image is found.
+                                    </p>
+                                )}
+                            </div>
+
+                            <div>
                                 <SectionLabel small>Visual Style</SectionLabel>
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                                     {STYLES.map(s => {
@@ -526,9 +551,21 @@ function GenerateProjectPage() {
                                                             <div style={{ fontSize: "13.5px", fontWeight: "600", color: active ? "#ffffff" : "#1a1a1a" }}>{v.name}</div>
                                                             <div style={{ fontSize: "11px", color: active ? "rgba(255,255,255,0.6)" : "#999" }}>{v.tag}</div>
                                                         </div>
-                                                        <button onClick={e => e.stopPropagation()} disabled={v.disabled} style={{ fontSize: "11px", fontWeight: "600", padding: "5px 10px", borderRadius: "999px", border: "1px solid", borderColor: active ? "rgba(255,255,255,0.4)" : "#ccc", background: "transparent", color: active ? "#ffffff" : "#1a1a1a", cursor: v.disabled ? "not-allowed" : "pointer" }}>
-                                                            ▶ Preview
-                                                        </button>
+                                                        <button onClick={async e => {
+                                                        e.stopPropagation()
+                                                        if (v.disabled) return
+                                                        try {
+                                                            const token = localStorage.getItem("auth_token")
+                                                            const res = await fetch(`http://127.0.0.1:8000/voice/preview/${v.name.toLowerCase()}`, { headers: { Authorization: `Bearer ${token}` } })
+                                                            const blob = await res.blob()
+                                                            const url = URL.createObjectURL(blob)
+                                                            const audio = new Audio(url)
+                                                            audio.play()
+                                                            audio.onended = () => URL.revokeObjectURL(url)
+                                                        } catch(err) { console.error(err) }
+                                                    }} disabled={v.disabled} style={{ fontSize: "11px", fontWeight: "600", padding: "5px 10px", borderRadius: "999px", border: "1px solid", borderColor: active ? "rgba(255,255,255,0.4)" : "#ccc", background: "transparent", color: active ? "#ffffff" : "#1a1a1a", cursor: v.disabled ? "not-allowed" : "pointer" }}>
+                                                        ▶ Preview
+                                                    </button>
                                                     </div>
                                                 )
                                             })}

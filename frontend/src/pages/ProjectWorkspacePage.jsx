@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import { useParams, useNavigate } from "react-router-dom"
 import Navbar from "../components/Navbar"
-import { getProjectState, continueProject, regenerateStage, republishProject } from "../services/projectService"
+import { getProjectState, continueProject, regenerateStage, republishProject, skipPublish, subscribeToProjectEvents } from "../services/projectService"
 
 const STAGES = [
     { key: "research",              label: "Research",          progress: 10  },
@@ -47,13 +47,6 @@ const STATUS_LABEL = {
     failed:               "Failed",
 }
 
-const SLOW_STAGES = new Set(["image_generation", "video_assembly", "generating_images", "assembling_video"])
-
-function pollInterval(status, currentStep) {
-    if (SLOW_STAGES.has(status) || SLOW_STAGES.has(currentStep)) return 30000
-    return 3000
-}
-
 function getStageState(stageKey, currentStep, progress) {
     const stage = STAGES.find(s => s.key === stageKey)
     if (!stage) return "pending"
@@ -89,22 +82,12 @@ export default function ProjectWorkspacePage() {
     const [selectedThumbnail, setSelectedThumbnail] = useState(0)
     const [publishPlatforms, setPublishPlatforms] = useState({ youtube: true, instagram: false, tiktok: false, facebook: false })
     const audioRef = useRef(null)
-    const pollRef = useRef(null)
-
-    const schedulePoll = (status, currentStep) => {
-        clearInterval(pollRef.current)
-        pollRef.current = setInterval(fetchState, pollInterval(status, currentStep))
-    }
+    const eventSourceRef = useRef(null)
 
     const fetchState = async () => {
         try {
             const data = await getProjectState(id)
             setState(data)
-            if (data.status === "completed" || data.status === "failed") {
-                clearInterval(pollRef.current)
-            } else {
-                schedulePoll(data.status, data.current_step)
-            }
         } catch (e) {
             console.error(e)
         } finally {
@@ -114,19 +97,39 @@ export default function ProjectWorkspacePage() {
 
     useEffect(() => {
         fetchState()
-        return () => clearInterval(pollRef.current)
+
+        eventSourceRef.current = subscribeToProjectEvents(
+            id,
+            (data) => {
+                setState(data)
+                setLoading(false)
+                if (data.status === "completed" || data.status === "failed") {
+                    eventSourceRef.current?.close()
+                }
+            },
+            () => {
+                console.error("Project event stream error - browser will retry automatically")
+            }
+        )
+
+        return () => eventSourceRef.current?.close()
     }, [id])
 
     const handleContinue = async (stage, platforms) => {
         setActing(true)
         try { await continueProject(id, stage, platforms) } catch (e) { console.error(e) }
         setActing(false)
-        fetchState()
     }
 
     const handleRegenerate = async (stage) => {
         setActing(true)
         try { await regenerateStage(id, stage) } catch (e) { console.error(e) }
+        setActing(false)
+    }
+
+    const handleSkip = async () => {
+        setActing(true)
+        try { await skipPublish(id) } catch (e) { console.error(e) }
         setActing(false)
         fetchState()
     }
@@ -200,6 +203,7 @@ export default function ProjectWorkspacePage() {
                         acting={acting}
                         onContinue={handleContinue}
                         onRegenerate={handleRegenerate}
+                        onSkip={handleSkip}
                         publishPlatforms={publishPlatforms}
                         setPublishPlatforms={setPublishPlatforms}
                         audioRef={audioRef}
@@ -432,7 +436,7 @@ function SectionLabel({ children }) {
     return <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.06em", textTransform: "uppercase", color: "#999", marginBottom: "14px" }}>{children}</div>
 }
 
-function StageControls({ state, currentStep, isReview, isAwaiting, acting, onContinue, onRegenerate, publishPlatforms, setPublishPlatforms, audioRef }) {
+function StageControls({ state, currentStep, isReview, isAwaiting, acting, onContinue, onRegenerate, onSkip, publishPlatforms, setPublishPlatforms, audioRef }) {
     const isPubStage = currentStep === "publishing" || state?.status === "awaiting_publish"
 
     if (isPubStage) {
@@ -448,6 +452,25 @@ function StageControls({ state, currentStep, isReview, isAwaiting, acting, onCon
                 <div style={{ height: "8px" }} />
                 <Btn label="Publish Now" onClick={() => onContinue("publishing", Object.keys(publishPlatforms).filter(k => publishPlatforms[k]))} disabled={acting} />
                 <Btn label="Schedule" onClick={() => {}} secondary disabled={acting} />
+                <button
+                    onClick={onSkip}
+                    disabled={acting}
+                    style={{
+                        width: "100%",
+                        padding: "12px",
+                        fontSize: "13px",
+                        fontWeight: "600",
+                        color: "#888",
+                        background: "transparent",
+                        border: "1px dashed #ccc",
+                        borderRadius: "10px",
+                        cursor: acting ? "not-allowed" : "pointer",
+                        opacity: acting ? 0.5 : 1,
+                        marginTop: "4px",
+                    }}
+                >
+                    Skip Publishing
+                </button>
             </div>
         )
     }
@@ -541,7 +564,47 @@ function StageOutput({ state, currentStep, selectedThumbnail, setSelectedThumbna
     if (!state) return empty
 
     if (currentStep === "research" && state.research) return (
-        <Card><SectionLabel>Research</SectionLabel><div style={{ fontSize: "15px", lineHeight: 1.75, color: "#333", whiteSpace: "pre-wrap" }}>{state.research}</div></Card>
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            <Card>
+                <SectionLabel>Research</SectionLabel>
+                <div style={{ fontSize: "15px", lineHeight: 1.75, color: "#333", whiteSpace: "pre-wrap" }}>{state.research}</div>
+            </Card>
+            {(state.sources ?? []).length > 0 && (
+                <Card>
+                    <SectionLabel>Sources</SectionLabel>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {state.sources.map((src, i) => (
+                            <a
+                                key={i}
+                                href={src.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                    display: "block",
+                                    padding: "12px 14px",
+                                    background: "#f7f7f7",
+                                    borderRadius: "10px",
+                                    textDecoration: "none",
+                                    borderLeft: "3px solid #1a1a1a",
+                                }}
+                            >
+                                <div style={{ fontSize: "13.5px", fontWeight: "700", color: "#1a1a1a", marginBottom: "4px" }}>
+                                    {src.title || src.url}
+                                </div>
+                                {src.snippet && (
+                                    <div style={{ fontSize: "12.5px", color: "#666", lineHeight: 1.5 }}>
+                                        {src.snippet}
+                                    </div>
+                                )}
+                                <div style={{ fontSize: "11px", color: "#3b82f6", marginTop: "4px", wordBreak: "break-all" }}>
+                                    {src.url}
+                                </div>
+                            </a>
+                        ))}
+                    </div>
+                </Card>
+            )}
+        </div>
     )
 
     if (currentStep === "script" && state.script) return (

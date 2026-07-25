@@ -3,34 +3,41 @@ import wave
 
 from piper import PiperVoice
 
-from models.project_state import (
-    ProjectState
-)
+from models.project_state import ProjectState
+from services.storage_service import StorageService
+from services.script_cleaner import ScriptCleaner
+from services.project_status_service import ProjectStatusService
 
-from services.storage_service import (
-    StorageService
-)
+MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models" / "piper"
 
-from services.script_cleaner import (
-    ScriptCleaner
-)
+VOICE_MODEL_MAP = {
+    "narrator":  MODELS_DIR / "en_US-lessac-medium.onnx",
+    "male":      MODELS_DIR / "en-us-ryan-medium.onnx",
+    "female":    MODELS_DIR / "en-us-amy-low.onnx",
+    "corporate": MODELS_DIR / "en-us-danny-low.onnx",
+    "energetic": MODELS_DIR / "en-us-ryan-high.onnx",
+    "funny":     MODELS_DIR / "en-gb-alan-low.onnx",
+}
 
-from services.project_status_service import (
-    ProjectStatusService
-)
+DEFAULT_MODEL = MODELS_DIR / "en_US-lessac-medium.onnx"
 
-MODEL_PATH = Path(__file__).resolve().parent.parent.parent / "models" / "piper" / "en_US-lessac-medium.onnx"
 
 class VoiceAgent:
 
     def __init__(self):
+        self._cache = {}
 
-        self.voice = PiperVoice.load(str(MODEL_PATH))
+    def _get_voice(self, voice_name: str) -> PiperVoice:
+        key = voice_name.lower().strip()
+        if key not in self._cache:
+            model_path = VOICE_MODEL_MAP.get(key, DEFAULT_MODEL)
+            if not model_path.exists():
+                print(f"[VoiceAgent] Model not found for '{key}', falling back to default.")
+                model_path = DEFAULT_MODEL
+            self._cache[key] = PiperVoice.load(str(model_path))
+        return self._cache[key]
 
-    def run(
-        self,
-        state: ProjectState
-    ) -> ProjectState:
+    def run(self, state: ProjectState) -> ProjectState:
 
         ProjectStatusService.update(
             project_id=state.project_id,
@@ -39,41 +46,14 @@ class VoiceAgent:
             progress=65
         )
 
-        cleaned_script = (
-            ScriptCleaner.clean(
-                state.script
-            )
-        )
+        voice = self._get_voice(state.voice)
+        cleaned_script = ScriptCleaner.clean(state.script)
+        audio_dir = StorageService.get_audio_path(state.project_id)
+        output_path = audio_dir / "narration.wav"
 
-        audio_dir = (
-            StorageService
-            .get_audio_path(
-                state.project_id
-            )
-        )
+        with wave.open(str(output_path), "wb") as wav_file:
+            voice.synthesize_wav(cleaned_script, wav_file)
 
-        output_path = (
-            audio_dir
-            /
-            "narration.wav"
-        )
-
-        with wave.open(
-            str(output_path),
-            "wb"
-        ) as wav_file:
-
-            self.voice.synthesize_wav(
-                cleaned_script,
-                wav_file
-            )
-
-        state.audio_path = (
-            str(output_path)
-        )
-
-        print(
-            f"Audio saved: {output_path}"
-        )
-
+        state.audio_path = str(output_path)
+        print(f"Audio saved: {output_path} (voice: {state.voice})")
         return state

@@ -1,11 +1,13 @@
-import threading
 import json
 import shutil
+import asyncio
+from dataclasses import asdict
 from fastapi import APIRouter, HTTPException, Depends
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import List
 from api.schemas.project_schema import CreateProjectRequest
-from api.dependencies import get_current_user
+from api.dependencies import get_current_user, get_current_user_sse
 from services.project_registry_service import ProjectRegistryService
 from services.project_asset_service import ProjectAssetService
 from services.project_full_state_service import ProjectFullStateService
@@ -14,7 +16,7 @@ from services.workflow_runner_service import WorkflowRunnerService
 from services.publish_service import PublishService
 from models.project_state import ProjectState
 from models.db_models import User
-from workflows.content_workflow import ContentWorkflow
+from tasks.pipeline_tasks import regenerate_stage_task
 from pathlib import Path
 
 router = APIRouter()
@@ -85,6 +87,7 @@ def create_project(
         mode=request.mode,
         custom_script=request.custom_script,
         ai_model=request.ai_model,
+        image_source=request.image_source,
         subtitles=request.subtitles,
         user_id=current_user.id,
     )
@@ -197,31 +200,6 @@ def republish_project(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-def _run_regenerate(state: ProjectState, stage: str):
-    workflow = ContentWorkflow()
-    try:
-        if stage == "research":
-            state = workflow.research_agent.run(state)
-        elif stage == "script":
-            state = workflow.script_agent.run(state)
-        elif stage == "scene_planning":
-            state = workflow.scene_planner_agent.run(state)
-        elif stage == "image_generation":
-            state = workflow.image_agent.run(state)
-        elif stage == "voice_generation":
-            state = workflow.voice_agent.run(state)
-        elif stage == "video_review":
-            state = workflow.video_agent.run(state)
-        elif stage == "thumbnail_generation":
-            state = workflow.thumbnail_agent.run(state)
-        elif stage == "seo_generation":
-            state = workflow.seo_agent.run(state)
-        ProjectFullStateService.save(state)
-        ContinueFlagService.set_flag(state.project_id, stage)
-    except Exception as e:
-        print(f"Regenerate failed for {stage}: {e}")
-
-
 @router.post("/projects/{project_id}/regenerate")
 def regenerate_stage(
     project_id: str,
@@ -244,9 +222,25 @@ def regenerate_stage(
         raise HTTPException(status_code=400, detail=f"Unknown stage: {body.stage}")
 
     state = build_state(state_data)
-    thread = threading.Thread(target=_run_regenerate, args=(state, body.stage), daemon=True)
-    thread.start()
+    regenerate_stage_task.delay(asdict(state), body.stage)
     return {"status": "regenerating", "stage": body.stage}
+
+
+@router.delete("/projects/{project_id}")
+def delete_project(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    deleted = ProjectRegistryService.delete_project(project_id, user_id=current_user.id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Project not found")
+    project_dir = STORAGE_DIR / "projects" / project_id
+    if project_dir.exists():
+        shutil.rmtree(project_dir)
+    return {"status": "deleted", "project_id": project_id}
 
 
 @router.get("/projects/{project_id}/assets")
@@ -258,3 +252,103 @@ def get_project_assets(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     return ProjectAssetService.get_assets(project_id)
+
+
+# ── Real-time status via SSE (replaces frontend polling) ───────────────────────
+def _project_snapshot(project_id: str, user_id: str):
+    project = ProjectRegistryService.get_project(project_id, user_id=user_id)
+    if not project:
+        return None
+    return {
+        "status": project.get("status"),
+        "current_step": project.get("current_step"),
+        "progress": project.get("progress"),
+    }
+
+
+async def _event_stream(project_id: str, user_id: str):
+    last_snapshot = None
+    elapsed_since_heartbeat = 0
+    poll_seconds = 1.5
+    heartbeat_every = 15
+
+    while True:
+        snapshot = _project_snapshot(project_id, user_id)
+        if snapshot is None:
+            yield f"event: error\ndata: {json.dumps({'detail': 'Project not found'})}\n\n"
+            return
+
+        if snapshot != last_snapshot:
+            full_state = ProjectFullStateService.load(project_id)
+            payload = full_state if full_state else snapshot
+            payload["status"] = snapshot["status"]
+            payload["current_step"] = snapshot["current_step"]
+            payload["progress"] = snapshot["progress"]
+            if full_state:
+                payload["audio_url"] = to_url(payload.get("audio_path", ""))
+                payload["video_url"] = to_url(payload.get("video_path", ""))
+                payload["subtitle_url"] = to_url(payload.get("subtitle_path", ""))
+                payload["image_urls"] = [
+                    {**img, "url": to_url(img.get("image_path", ""))}
+                    for img in payload.get("image_paths", [])
+                ]
+                payload["thumbnail_urls"] = [to_url(p) for p in payload.get("thumbnail_paths", [])]
+            yield f"data: {json.dumps(payload)}\n\n"
+            last_snapshot = snapshot
+            elapsed_since_heartbeat = 0
+
+        if snapshot["status"] in ("completed", "failed"):
+            return
+
+        await asyncio.sleep(poll_seconds)
+        elapsed_since_heartbeat += poll_seconds
+        if elapsed_since_heartbeat >= heartbeat_every:
+            yield ": heartbeat\n\n"
+            elapsed_since_heartbeat = 0
+
+
+@router.get("/projects/{project_id}/events")
+async def project_events(
+    project_id: str,
+    current_user: User = Depends(get_current_user_sse),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return StreamingResponse(
+        _event_stream(project_id, current_user.id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+# ── Skip publish ──────────────────────────────────────────────────────────────
+@router.post("/projects/{project_id}/skip-publish")
+def skip_publish(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Update state.json to mark completed
+    state_data = ProjectFullStateService.load(project_id)
+    if state_data:
+        state_data["status"] = "completed"
+        state_data["current_step"] = "completed"
+        state_data["progress"] = 100
+        project_dir = STORAGE_DIR / "projects" / project_id
+        with open(project_dir / "state.json", "w", encoding="utf-8") as f:
+            json.dump(state_data, f, indent=2, ensure_ascii=False)
+
+    # Update MySQL registry
+    ProjectRegistryService.update_project(
+        project_id,
+        {"status": "completed", "current_step": "completed", "progress": 100},
+    )
+    return {"status": "completed", "project_id": project_id}

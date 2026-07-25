@@ -42,6 +42,10 @@ class OllamaService:
             "model": self.model,
             "prompt": prompt,
             "stream": False,
+            "options": {
+                "num_predict": 4096,   # prevent truncation of long JSON outputs
+                "temperature": 0.3,    # lower temp = more consistent structured output
+            },
         }).encode("utf-8")
 
         request = urllib.request.Request(

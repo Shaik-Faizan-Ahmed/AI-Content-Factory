@@ -18,11 +18,13 @@ class ProjectState:
     publish_platforms: list = field(default_factory=lambda: ["youtube"])
     custom_script: Optional[str] = None
     ai_model: str = "cloud_ai"
+    image_source: str = "ai"
     subtitles: bool = True
     status: str = "queued"
     current_step: str = "queued"
     progress: int = 0
     research: str = ""
+    sources: list = field(default_factory=list)  # [{title, url, snippet}] from RAG retrieval
     script: str = ""
     scene_plan: list = field(default_factory=list)
     image_paths: list = field(default_factory=list)
@@ -32,3 +34,4 @@ class ProjectState:
     thumbnail_paths: list = field(default_factory=list)
     seo_data: dict = field(default_factory=dict)
     publish_data: dict = field(default_factory=dict)
+    last_error: Optional[dict] = None

@@ -1,14 +1,20 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import path from 'path'
 
-// https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    tailwindcss(),
+  ],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
   server: {
     watch: {
-      // Static video/image assets don't need HMR watching, and on Windows
-      // a locked file in here (e.g. mid-copy, open in a viewer, AV scan)
-      // crashes the whole dev server with an uncaught EBUSY error.
       ignored: ['**/public/videos/**', '**/public/images/**'],
     },
   },

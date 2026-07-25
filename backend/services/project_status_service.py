@@ -39,3 +39,26 @@ class ProjectStatusService:
             current_step="failed",
             progress=0,
         )
+
+    @staticmethod
+    def mark_stage_failed(project_id: str, stage: str, message: str = ""):
+        """
+        Mark a single stage as failed WITHOUT killing the whole project.
+        Status 'stage_failed' is distinct from 'failed' (whole-project hard
+        fail) so the frontend can offer a 'Regenerate this stage' action
+        instead of treating the project as dead. Progress is preserved as-is
+        (not reset to 0) since the pipeline can still resume from here.
+        """
+        db = SessionLocal()
+        try:
+            project = db.query(Project).filter(Project.id == project_id).first()
+            current_progress = project.progress if project else 0
+        finally:
+            db.close()
+
+        ProjectStatusService.update(
+            project_id=project_id,
+            status="stage_failed",
+            current_step=stage,
+            progress=current_progress,
+        )

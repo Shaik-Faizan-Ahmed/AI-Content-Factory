@@ -22,12 +22,12 @@ class ScriptAgent:
         ai = AIService(state.ai_model)
 
         duration_rules = {
-            30:  "Maximum 80 words.\nExactly 3 scenes.",
-            60:  "Maximum 150 words.\nExactly 5 scenes.",
-            90:  "Maximum 220 words.\nExactly 7 scenes.",
-            180: "Maximum 450 words.\nExactly 10 scenes.",
-            300: "Maximum 700 words.\nExactly 15 scenes.",
-            600: "Maximum 1400 words.\nExactly 20 scenes.",
+            30:  "STRICT LIMIT: Maximum 70 words total across ALL scenes.\nExactly 3 scenes. Each scene max 25 words.",
+            60:  "STRICT LIMIT: Maximum 140 words total across ALL scenes.\nExactly 5 scenes. Each scene max 30 words.",
+            90:  "STRICT LIMIT: Maximum 210 words total across ALL scenes.\nExactly 7 scenes. Each scene max 32 words.",
+            180: "STRICT LIMIT: Maximum 420 words total across ALL scenes.\nExactly 10 scenes. Each scene max 45 words.",
+            300: "STRICT LIMIT: Maximum 680 words total across ALL scenes.\nExactly 15 scenes. Each scene max 50 words.",
+            600: "STRICT LIMIT: Maximum 1350 words total across ALL scenes.\nExactly 20 scenes. Each scene max 70 words.",
         }
 
         style_rules = {
@@ -83,10 +83,19 @@ Narration
 
 Continue until all scenes are completed.
 
-Research:
+Research (use this as your factual source of truth):
 
 {state.research}
 """
 
         state.script = ai.generate(prompt)
+
+        # Hard enforce word limit — LLMs often overshoot
+        word_limits = {30: 70, 60: 140, 90: 210, 180: 420, 300: 680, 600: 1350}
+        limit = word_limits.get(state.duration, 140)
+        words = state.script.split()
+        if len(words) > limit:
+            print(f"[ScriptAgent] Script too long ({len(words)} words), trimming to {limit}.")
+            state.script = " ".join(words[:limit])
+
         return state
