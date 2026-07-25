@@ -133,6 +133,17 @@ Status legend: `[x]` done · `[~]` partially done / needs fixing · `[ ]` not st
 
 ---
 
+## Architecture decisions
+
+### Project = multi-format container (decided, not yet implemented)
+Decided: a "project" is a container (topic/campaign) that can hold multiple **format-tracks** (video, blog, social, etc.), each with its own pipeline/stages/status/publish flow — not a 1:1 project-per-format model. E.g. one "Cold Showers" project can have a video track (published) and a blog track (in review) simultaneously, sharing the same research/sources.
+
+Why: categories 5 (repurposing engine, content series planning), 9 (multi-platform/multi-format publishing), and 11 (calendar spanning formats) only make sense under this model — under one-format-per-project, "repurpose as blog" would mean creating a disconnected duplicate project, which defeats the point of the Content Intent Graph.
+
+Consequences flagged, not yet resolved: needs a `format_tracks` concept in the data model (not just `projects`), routing changes (`/projects/:id` overview + `/projects/:id/:format` per track), a dashboard that shows multi-format status per project instead of one icon, and a project page with a track-switcher UI instead of one linear workspace. None of this is built yet — current frontend (`ProjectWorkspacePage.jsx`, `GenerateProjectPage.jsx`) still assumes one-format-per-project throughout.
+
+Frontend design approach agreed for building toward this: shared shell (SSE wiring, continue/regenerate mechanics, progress tracking) + format-specific stage components per track, rather than either a fully generic data-driven renderer (over-engineering with only 1-2 formats as evidence) or fully duplicated per-format pages (accumulates debt). Full frontend design work not started yet — in progress as of this note.
+
 ## Phase progress (against the 8-phase roadmap)
 - **Phase 1 — Orchestration hardening: COMPLETE (verified on disk).**
   - `models/project_state.py` — added `last_error: Optional[dict]` field
