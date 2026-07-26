@@ -17,8 +17,10 @@ backend/storage/projects/
 # Audio
 *.wav
 
-# Video
+# Video (generated project output, source footage) — but the actual
+# landing-page site asset is an intentional exception, not generated output
 *.mp4
+!frontend/public/landing-video/*.mp4
 
 # Images
 *.png

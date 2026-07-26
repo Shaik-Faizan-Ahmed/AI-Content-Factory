@@ -2,6 +2,8 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom"
 import { AuthProvider, useAuth } from "./context/AuthContext"
 
 import LandingPage          from "./pages/LandingPage"
+import SpikePage            from "./pages/SpikePage"
+import LandingExperience    from "./pages/LandingExperience"
 import LoginPage            from "./pages/LoginPage"
 import SignupPage           from "./pages/SignupPage"
 import DashboardPage        from "./pages/DashboardPage"
@@ -22,8 +24,10 @@ function AppRoutes() {
     return (
         <Routes>
             {/* Public */}
-            <Route path="/"       element={<LandingPage />} />
-            <Route path="/login"  element={<LoginPage />} />
+            <Route path="/"           element={<LandingPage />} />
+            <Route path="/spike"      element={<SpikePage />} />
+            <Route path="/landing-v2" element={<LandingExperience />} />
+            <Route path="/login"      element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
 
             {/* Protected */}
