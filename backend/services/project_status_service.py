@@ -32,6 +32,22 @@ class ProjectStatusService:
         )
 
     @staticmethod
+    def mark_published(project_id: str):
+        """
+        Distinct from mark_completed — used when a publish actually went
+        out to at least one platform, so the frontend's Moment-3 "Published
+        successfully" screen (which checks for status == "published") has
+        something to trigger on. A project that finished generating but
+        skipped publishing (no platform connected) stays "completed".
+        """
+        ProjectStatusService.update(
+            project_id=project_id,
+            status="published",
+            current_step="completed",
+            progress=100,
+        )
+
+    @staticmethod
     def mark_failed(project_id: str):
         ProjectStatusService.update(
             project_id=project_id,

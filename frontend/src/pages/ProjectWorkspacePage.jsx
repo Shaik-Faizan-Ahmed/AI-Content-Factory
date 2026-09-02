@@ -1,93 +1,86 @@
 import { useState, useEffect, useRef } from "react"
 import { useParams, useNavigate } from "react-router-dom"
 import Navbar from "../components/Navbar"
-import { getProjectState, continueProject, regenerateStage, republishProject, skipPublish, subscribeToProjectEvents } from "../services/projectService"
+import {
+    getProject, getProjectTracks, getTrackState,
+    continueTrack, continueProject, regenerateTrackStage, regenerateStage,
+    subscribeToTrackEvents,
+} from "../services/projectService"
 
-const STAGES = [
-    { key: "research",              label: "Research",          progress: 10  },
-    { key: "script",                label: "Script",            progress: 20  },
-    { key: "scene_planning",        label: "Scene Planning",    progress: 30  },
-    { key: "image_generation",      label: "Image Generation",  progress: 50  },
-    { key: "voice_generation",      label: "Voice Generation",  progress: 65  },
-    { key: "subtitle_generation",   label: "Subtitles",         progress: 75  },
-    { key: "video_assembly",        label: "Video Assembly",    progress: 80  },
-    { key: "video_review",          label: "Video Review",      progress: 85  },
-    { key: "thumbnail_generation",  label: "Thumbnails",        progress: 90  },
-    { key: "seo_generation",        label: "SEO",               progress: 95  },
-    { key: "publishing",            label: "Publishing",        progress: 99  },
+const VIDEO_STAGES = [
+    { key: "research",             label: "Research"         },
+    { key: "content_intent_graph", label: "Content graph"    },
+    { key: "script",               label: "Script"           },
+    { key: "scene_planning",       label: "Scene planning"   },
+    { key: "image_generation",     label: "Image generation" },
+    { key: "voice_generation",     label: "Voice"            },
+    { key: "video_assembly",       label: "Video assembly"   },
+    { key: "seo_generation",       label: "SEO"              },
 ]
 
-const COMPLETED_SEGMENTS = [
-    { key: "research",             label: "Research",    icon: "🔍" },
-    { key: "script",               label: "Script",      icon: "📝" },
-    { key: "scene_planning",       label: "Scenes",      icon: "🎬" },
-    { key: "image_generation",     label: "Images",      icon: "🖼️"  },
-    { key: "voice_generation",     label: "Voice",       icon: "🎙️"  },
-    { key: "video_review",         label: "Video",       icon: "▶️"  },
-    { key: "thumbnail_generation", label: "Thumbnails",  icon: "🖼️"  },
-    { key: "seo_generation",       label: "SEO",         icon: "📊" },
-    { key: "publishing",           label: "Publishing",  icon: "🚀" },
+const BLOG_STAGES = [
+    { key: "research",             label: "Research"      },
+    { key: "content_intent_graph", label: "Content graph" },
+    { key: "blog_content",         label: "Blog content"  },
+    { key: "blog_seo",             label: "SEO"            },
+    { key: "blog_images",          label: "Images"         },
+    { key: "blog_publishing",      label: "Publishing"     },
 ]
 
-const STATUS_LABEL = {
-    queued:               "Queued...",
-    researching:          "Researching...",
-    writing_script:       "Writing script...",
-    planning_scenes:      "Planning scenes...",
-    generating_images:    "Generating images...",
-    generating_voice:     "Generating voice...",
-    generating_subtitles: "Generating subtitles...",
-    assembling_video:     "Assembling video...",
-    video_ready:          "Video ready",
-    generating_thumbnail: "Generating thumbnails...",
-    generating_seo:       "Generating SEO...",
-    awaiting_publish:     "Ready to publish",
-    awaiting_review:      "Waiting for your review...",
-    completed:            "Completed",
-    failed:               "Failed",
-}
-
-function getStageState(stageKey, currentStep, progress) {
-    const stage = STAGES.find(s => s.key === stageKey)
-    if (!stage) return "pending"
-    if (progress >= 100) return "done"
-    if (stage.progress < progress) return "done"
-    if (currentStep === stageKey) return "active"
-    if (stage.progress === progress) return "active"
+function stageStatus(stageKey, currentStep, stagesArr) {
+    const idx = stagesArr.findIndex(s => s.key === stageKey)
+    const curIdx = stagesArr.findIndex(s => s.key === currentStep)
+    if (idx < curIdx) return "done"
+    if (idx === curIdx) return "active"
     return "pending"
 }
 
-async function downloadFile(url, filename) {
-    try {
-        const res = await fetch(url)
-        const blob = await res.blob()
-        const a = document.createElement("a")
-        a.href = URL.createObjectURL(blob)
-        a.download = filename
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        URL.revokeObjectURL(a.href)
-    } catch (e) {
-        console.error("Download failed", e)
-    }
+function isReadyToPublish(t) {
+    return t.status === "completed" || t.status === "published" || t.status === "awaiting_publish"
+}
+
+function isAllDone(tracks) {
+    return tracks.length > 0 && tracks.every(isReadyToPublish)
+}
+
+function getMoment(tracks) {
+    if (tracks.length === 0) return 1
+    const allDone = isAllDone(tracks)
+    const allPublished = tracks.length > 0 && tracks.every(t => t.status === "published")
+    if (allPublished) return 3
+    if (allDone) return 2
+    return 1
 }
 
 export default function ProjectWorkspacePage() {
     const { id } = useParams()
     const navigate = useNavigate()
-    const [state, setState] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [acting, setActing] = useState(false)
-    const [selectedThumbnail, setSelectedThumbnail] = useState(0)
-    const [publishPlatforms, setPublishPlatforms] = useState({ youtube: true, instagram: false, tiktok: false, facebook: false })
-    const audioRef = useRef(null)
-    const eventSourceRef = useRef(null)
 
-    const fetchState = async () => {
+    const [project, setProject] = useState(null)
+    const [tracks, setTracks] = useState([])
+    const [activeFormat, setActiveFormat] = useState(null)
+    const [trackState, setTrackState] = useState(null)
+    const [loading, setLoading] = useState(true)
+    const [publishPlatforms, setPublishPlatforms] = useState({ youtube: true, wordpress: true })
+    const [publishResult, setPublishResult] = useState(null)
+    const [publishing, setPublishing] = useState(false)
+    const [regenerating, setRegenerating] = useState(false)
+
+    const esRefs = useRef({})
+
+    const loadTracks = async () => {
         try {
-            const data = await getProjectState(id)
-            setState(data)
+            const [proj, trkData] = await Promise.all([
+                getProject(id),
+                getProjectTracks(id),
+            ])
+            const trks = trkData.tracks ?? trkData
+            setProject(proj)
+            setTracks(trks)
+            if (!activeFormat && trks.length > 0) {
+                setActiveFormat(trks[0].format)
+            }
+            return trks
         } catch (e) {
             console.error(e)
         } finally {
@@ -95,151 +88,79 @@ export default function ProjectWorkspacePage() {
         }
     }
 
+    const loadTrackState = async (format) => {
+        try {
+            const state = await getTrackState(id, format)
+            setTrackState(state)
+        } catch (e) {
+            console.error(e)
+        }
+    }
+
     useEffect(() => {
-        fetchState()
-
-        eventSourceRef.current = subscribeToProjectEvents(
-            id,
-            (data) => {
-                setState(data)
-                setLoading(false)
-                if (data.status === "completed" || data.status === "failed") {
-                    eventSourceRef.current?.close()
-                }
-            },
-            () => {
-                console.error("Project event stream error - browser will retry automatically")
-            }
-        )
-
-        return () => eventSourceRef.current?.close()
+        loadTracks()
+        return () => Object.values(esRefs.current).forEach(es => es?.close())
     }, [id])
 
-    const handleContinue = async (stage, platforms) => {
-        setActing(true)
-        try { await continueProject(id, stage, platforms) } catch (e) { console.error(e) }
-        setActing(false)
-    }
+    // While no track exists yet (the shared research + Content Intent Graph
+    // stage runs before ANY FormatTrack row is created), there's nothing
+    // for the per-track SSE subscription below to attach to — activeFormat
+    // stays null and the page would otherwise sit blank forever, never
+    // re-checking. Poll the track list itself until at least one appears.
+    useEffect(() => {
+        if (tracks.length > 0) return
+        const interval = setInterval(loadTracks, 3000)
+        return () => clearInterval(interval)
+    }, [tracks.length, id])
 
-    const handleRegenerate = async (stage) => {
-        setActing(true)
-        try { await regenerateStage(id, stage) } catch (e) { console.error(e) }
-        setActing(false)
-    }
+    useEffect(() => {
+        if (!activeFormat) return
+        loadTrackState(activeFormat)
 
-    const handleSkip = async () => {
-        setActing(true)
-        try { await skipPublish(id) } catch (e) { console.error(e) }
-        setActing(false)
-        fetchState()
-    }
+        if (esRefs.current[activeFormat]) {
+            esRefs.current[activeFormat].close()
+        }
+        const es = subscribeToTrackEvents(
+            id, activeFormat,
+            (data) => {
+                setTrackState(data)
+                loadTracks()
+                if (data.status === "completed" || data.status === "failed") {
+                    es.close()
+                    delete esRefs.current[activeFormat]
+                }
+            },
+            () => {}
+        )
+        esRefs.current[activeFormat] = es
+        return () => { es.close(); delete esRefs.current[activeFormat] }
+    }, [activeFormat, id])
 
-    if (loading) return (
-        <Shell>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "calc(100vh - 56px)", color: "#888", fontSize: "16px" }}>
-                Loading project...
-            </div>
-        </Shell>
-    )
-
-    if (state?.status === "failed") return (
-        <Shell>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "calc(100vh - 56px)", flexDirection: "column", gap: "16px" }}>
-                <div style={{ fontSize: "48px" }}>⚠️</div>
-                <div style={{ fontSize: "20px", fontWeight: "700", color: "#1a1a1a" }}>Pipeline Failed</div>
-                <div style={{ fontSize: "14px", color: "#888" }}>An error occurred during generation.</div>
-                <button onClick={() => navigate("/dashboard")} style={{ marginTop: "16px", padding: "12px 24px", background: "#1a1a1a", color: "#fff", border: "none", borderRadius: "10px", fontSize: "14px", fontWeight: "700", cursor: "pointer" }}>Back to Dashboard</button>
-            </div>
-        </Shell>
-    )
-
-    if (state?.status === "completed") {
-        return <CompletedProjectView state={state} navigate={navigate} projectId={id} />
-    }
-
-    const currentStep = state?.current_step ?? "queued"
-    const progress = state?.progress ?? 0
-    const isReview = state?.mode === "review"
-    const isAwaiting = state?.status === "awaiting_review" || state?.status === "awaiting_publish"
-
-    return (
-        <Shell>
-            <div style={{ display: "flex", width: "100%", height: "calc(100vh - 56px)" }}>
-
-                <div style={{ width: "30%", minWidth: "300px", height: "100%", overflowY: "auto", boxSizing: "border-box", padding: "28px 24px", borderRight: "1px solid #ececec", display: "flex", flexDirection: "column", gap: "28px" }}>
-                    <div>
-                        <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.06em", textTransform: "uppercase", color: "#999", marginBottom: "6px" }}>Project</div>
-                        <div style={{ fontSize: "17px", fontWeight: "700", color: "#1a1a1a", marginBottom: "14px" }}>{state?.topic}</div>
-                        <div style={{ background: "#f0f0f0", borderRadius: "999px", height: "6px", overflow: "hidden" }}>
-                            <div style={{ height: "100%", width: `${progress}%`, background: "#1a1a1a", borderRadius: "999px", transition: "width 0.6s ease" }} />
-                        </div>
-                        <div style={{ fontSize: "12px", color: "#999", marginTop: "6px" }}>{progress}%</div>
-                    </div>
-
-                    <div>
-                        <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.06em", textTransform: "uppercase", color: "#999", marginBottom: "12px" }}>Pipeline</div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                            {STAGES.map(stage => {
-                                const s = getStageState(stage.key, currentStep, progress)
-                                return (
-                                    <div key={stage.key} style={{ display: "flex", alignItems: "center", gap: "10px", padding: "7px 10px", borderRadius: "8px", background: s === "active" ? "#f0f0f0" : "transparent" }}>
-                                        <span style={{ fontSize: "13px", width: "18px", textAlign: "center", flexShrink: 0 }}>
-                                            {s === "done" ? "✓" : s === "active" ? "⏳" : "⬜"}
-                                        </span>
-                                        <span style={{ fontSize: "13px", fontWeight: s === "active" ? "700" : "500", color: s === "pending" ? "#ccc" : "#1a1a1a" }}>
-                                            {stage.label}
-                                        </span>
-                                    </div>
-                                )
-                            })}
-                        </div>
-                    </div>
-
-                    <StageControls
-                        state={state}
-                        currentStep={currentStep}
-                        isReview={isReview}
-                        isAwaiting={isAwaiting}
-                        acting={acting}
-                        onContinue={handleContinue}
-                        onRegenerate={handleRegenerate}
-                        onSkip={handleSkip}
-                        publishPlatforms={publishPlatforms}
-                        setPublishPlatforms={setPublishPlatforms}
-                        audioRef={audioRef}
-                    />
-                </div>
-
-                <div style={{ flex: 1, height: "100%", overflowY: "auto", boxSizing: "border-box", padding: "32px 40px", background: "#fafafa" }}>
-                    <StageOutput
-                        state={state}
-                        currentStep={currentStep}
-                        selectedThumbnail={selectedThumbnail}
-                        setSelectedThumbnail={setSelectedThumbnail}
-                        audioRef={audioRef}
-                    />
-                </div>
-
-            </div>
-        </Shell>
-    )
-}
-
-function CompletedProjectView({ state, navigate, projectId }) {
-    const [activeSegment, setActiveSegment] = useState("video_review")
-    const audioRef = useRef(null)
-    const [selectedThumbnail, setSelectedThumbnail] = useState(0)
-    const [republishPlatforms, setRepublishPlatforms] = useState({ youtube: true, instagram: false, tiktok: false, facebook: false })
-    const [publishing, setPublishing] = useState(false)
-    const [publishResult, setPublishResult] = useState(null)
-
-    const handleRepublish = async () => {
+    const handlePublish = async () => {
         setPublishing(true)
         setPublishResult(null)
         try {
-            const platforms = Object.keys(republishPlatforms).filter(k => republishPlatforms[k])
-            const result = await republishProject(projectId, platforms)
-            setPublishResult({ success: true, data: result })
+            const platforms = Object.keys(publishPlatforms).filter(k => publishPlatforms[k])
+            const pending = tracks.filter(t => t.status === "awaiting_publish")
+
+            if (pending.length === 0) {
+                setPublishResult({ success: false, error: "Nothing is waiting to be published right now." })
+                return
+            }
+
+            await Promise.all(pending.map(t => {
+                if (t.format === "video") return continueProject(id, "publishing", platforms)
+                return continueTrack(id, t.format, `${t.format}_publishing`)
+            }))
+
+            setPublishResult({ success: true })
+            // Publishing happens async in the pipeline worker — poll a few times
+            // so the UI catches the status flip to "completed"/"published"
+            // without the person needing to refresh.
+            for (let i = 0; i < 5; i++) {
+                await new Promise(r => setTimeout(r, 2000))
+                await loadTracks()
+            }
         } catch (e) {
             setPublishResult({ success: false, error: e?.response?.data?.detail ?? "Publish failed." })
         } finally {
@@ -247,492 +168,424 @@ function CompletedProjectView({ state, navigate, projectId }) {
         }
     }
 
+    const handleRegenerate = async (format, stage) => {
+        setRegenerating(true)
+        try {
+            // /tracks/{format}/regenerate only implements "blog" on the
+            // backend — video still uses the older format-less endpoint.
+            if (format === "video") {
+                await regenerateStage(id, stage)
+            } else {
+                await regenerateTrackStage(id, format, stage)
+            }
+            await loadTracks()
+        } catch (e) {
+            console.error(e)
+        } finally {
+            setRegenerating(false)
+        }
+    }
+
+    if (loading) return (
+        <Shell>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "calc(100vh - 56px)", color: "#999", fontSize: "14px" }}>
+                Loading workspace...
+            </div>
+        </Shell>
+    )
+
+    if (tracks.length === 0) return (
+        <Shell>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "calc(100vh - 56px)", gap: "14px" }}>
+                <span style={{ fontSize: "20px", animation: "spin 1.5s linear infinite", display: "inline-block", color: "#3b82f6" }}>◌</span>
+                <div style={{ fontSize: "14px", fontWeight: "600", color: "#555" }}>Setting up your project…</div>
+                <div style={{ fontSize: "12.5px", color: "#999", maxWidth: "320px", textAlign: "center" }}>
+                    Running shared research and content analysis before your format tracks start — this can take a couple of minutes.
+                </div>
+            </div>
+            <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+        </Shell>
+    )
+
+    const moment = getMoment(tracks)
+    const activeTrack = tracks.find(t => t.format === activeFormat)
+    const stages = activeFormat === "blog" ? BLOG_STAGES : VIDEO_STAGES
+
     return (
         <Shell>
-            <div style={{ display: "flex", width: "100%", height: "calc(100vh - 56px)" }}>
+            <div style={{ display: "flex", height: "calc(100vh - 56px)" }}>
 
-                <div style={{ width: "30%", minWidth: "280px", height: "100%", overflowY: "auto", boxSizing: "border-box", padding: "28px 20px", borderRight: "1px solid #ececec", display: "flex", flexDirection: "column", gap: "24px" }}>
+                {/* LEFT SIDEBAR */}
+                <div style={{
+                    width: "220px",
+                    flexShrink: 0,
+                    borderRight: "1px solid #ececec",
+                    background: "#fafafa",
+                    display: "flex",
+                    flexDirection: "column",
+                    padding: "24px 16px",
+                    gap: "20px",
+                }}>
 
+                    {/* Project title */}
                     <div>
-                        <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.06em", textTransform: "uppercase", color: "#999", marginBottom: "6px" }}>Project</div>
-                        <div style={{ fontSize: "16px", fontWeight: "700", color: "#1a1a1a", lineHeight: 1.3, marginBottom: "10px" }}>{state.topic}</div>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11.5px", fontWeight: "700", background: "#f0fdf4", color: "#16a34a", border: "1px solid #bbf7d0", padding: "5px 12px", borderRadius: "999px" }}>
-                            <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#22c55e", flexShrink: 0 }} />
-                            Completed
-                        </span>
+                        <div style={{ fontSize: "15px", fontWeight: "700", color: "#1a1a1a", lineHeight: 1.3, marginBottom: "4px" }}>
+                            {project?.topic}
+                        </div>
                     </div>
 
+                    {/* Format tracks */}
                     <div>
-                        <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.06em", textTransform: "uppercase", color: "#999", marginBottom: "10px" }}>Contents</div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                            {COMPLETED_SEGMENTS.map(seg => {
-                                const active = activeSegment === seg.key
+                        <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", textTransform: "uppercase", color: "#999", marginBottom: "10px" }}>
+                            Format Tracks
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                            {tracks.map(track => {
+                                const active = track.format === activeFormat
+                                const done = track.status === "completed" || track.status === "published"
+                                const stageFailed = track.status === "stage_failed"
+                                const inProgress = !done && !stageFailed && track.status !== "queued" && track.status !== "failed"
                                 return (
-                                    <button
-                                        key={seg.key}
-                                        onClick={() => setActiveSegment(seg.key)}
-                                        style={{ display: "flex", alignItems: "center", gap: "12px", padding: "10px 12px", borderRadius: "10px", border: "none", cursor: "pointer", textAlign: "left", background: active ? "#1a1a1a" : "transparent", transition: "background 0.15s ease" }}
-                                        onMouseEnter={e => { if (!active) e.currentTarget.style.background = "#f5f5f5" }}
-                                        onMouseLeave={e => { if (!active) e.currentTarget.style.background = "transparent" }}
+                                    <div
+                                        key={track.format}
+                                        onClick={() => setActiveFormat(track.format)}
+                                        style={{
+                                            padding: "10px 12px",
+                                            borderRadius: "8px",
+                                            background: active ? "#fff" : "transparent",
+                                            border: active ? (stageFailed ? "1px solid rgba(239,68,68,0.4)" : "1px solid #e5e5e5") : "1px solid transparent",
+                                            boxShadow: active ? "0 1px 3px rgba(0,0,0,0.04)" : "none",
+                                            cursor: "pointer",
+                                        }}
                                     >
-                                        <span style={{ fontSize: "15px", width: "22px", textAlign: "center", flexShrink: 0 }}>{seg.icon}</span>
-                                        <span style={{ fontSize: "13.5px", fontWeight: "600", color: active ? "#fff" : "#1a1a1a" }}>{seg.label}</span>
-                                        <span style={{ marginLeft: "auto", fontSize: "11px", color: active ? "rgba(255,255,255,0.5)" : "#22c55e", fontWeight: "700" }}>✓</span>
-                                    </button>
+                                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: done || inProgress || stageFailed ? "6px" : "0" }}>
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                                {active && <span style={{ color: stageFailed ? "#ef4444" : "#3b82f6", fontSize: "10px" }}>▶</span>}
+                                                <span style={{ fontSize: "13.5px", fontWeight: "600", color: active ? "#1a1a1a" : "#777" }}>
+                                                    {track.format.charAt(0).toUpperCase() + track.format.slice(1)}
+                                                </span>
+                                            </div>
+                                            {done && (
+                                                <span style={{ fontSize: "11px", fontWeight: "700", color: "#22c55e" }}>Done</span>
+                                            )}
+                                            {stageFailed && (
+                                                <span style={{ fontSize: "11px", fontWeight: "700", color: "#ef4444" }}>Failed</span>
+                                            )}
+                                        </div>
+                                        {inProgress && !done && (
+                                            <>
+                                                <div style={{ background: "#eaeaea", borderRadius: "999px", height: "3px", overflow: "hidden", marginBottom: "4px" }}>
+                                                    <div style={{ height: "100%", width: `${track.progress ?? 0}%`, background: "#3b82f6", borderRadius: "999px", transition: "width 0.5s ease" }} />
+                                                </div>
+                                                <div style={{ fontSize: "10.5px", color: "#999" }}>
+                                                    {track.current_step?.replace(/_/g, " ") ?? "Processing..."}
+                                                </div>
+                                            </>
+                                        )}
+                                        {stageFailed && (
+                                            <div style={{ fontSize: "10.5px", color: "#ef4444" }}>
+                                                Stuck at {track.current_step?.replace(/_/g, " ") ?? "unknown stage"}
+                                            </div>
+                                        )}
+                                        {done && (
+                                            <div style={{ background: "rgba(34,197,94,0.2)", borderRadius: "999px", height: "3px" }}>
+                                                <div style={{ height: "100%", width: "100%", background: "#22c55e", borderRadius: "999px" }} />
+                                            </div>
+                                        )}
+                                    </div>
                                 )
                             })}
                         </div>
                     </div>
 
+                    {/* Moment 2 — Publish panel */}
+                    {moment === 2 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                            <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", textTransform: "uppercase", color: "#999", marginBottom: "2px" }}>
+                                Publish
+                            </div>
+                            {[
+                                { key: "youtube",   label: "YouTube",   hint: "video" },
+                                { key: "wordpress", label: "WordPress", hint: "blog"  },
+                            ].map(p => (
+                                <label key={p.key} style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={!!publishPlatforms[p.key]}
+                                        onChange={e => setPublishPlatforms(prev => ({ ...prev, [p.key]: e.target.checked }))}
+                                        style={{ accentColor: "#3b82f6", width: "14px", height: "14px" }}
+                                    />
+                                    <span style={{ fontSize: "13px", fontWeight: "500", color: "#444" }}>{p.label}</span>
+                                    {p.hint && <span style={{ fontSize: "10px", color: "#aaa" }}>({p.hint})</span>}
+                                </label>
+                            ))}
+                            <div style={{ height: "4px" }} />
+                            <button
+                                onClick={handlePublish}
+                                disabled={publishing}
+                                style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700", color: "#fff", background: "#1a1a1a", border: "none", borderRadius: "8px", cursor: publishing ? "not-allowed" : "pointer", opacity: publishing ? 0.6 : 1 }}
+                            >
+                                {publishing ? "Publishing..." : "Publish now"}
+                            </button>
+                            <button
+                                disabled
+                                title="Scheduled publishing isn't built yet"
+                                style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "600", color: "#bbb", background: "#f7f7f7", border: "1px solid #ececec", borderRadius: "8px", cursor: "not-allowed" }}
+                            >
+                                Schedule (coming soon)
+                            </button>
+                        </div>
+                    )}
+
+                    {/* Moment 3 — Published links */}
+                    {moment === 3 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                            <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", textTransform: "uppercase", color: "#999", marginBottom: "2px" }}>
+                                Published
+                            </div>
+                            {["YouTube", "WordPress"]
+                                .filter(p => tracks.some(t => (p === "YouTube" ? t.format === "video" : t.format === "blog")))
+                                .map(p => (
+                                    <div key={p} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#3b82f6" }}>
+                                        <span>{p === "YouTube" ? "▶" : "✍"}</span>
+                                        <span>{p} ↗</span>
+                                    </div>
+                                ))}
+                        </div>
+                    )}
+
+                    {/* Bottom actions */}
                     <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: "8px" }}>
-                        {state.video_url && (
-                            <button onClick={() => downloadFile(state.video_url, `${state.topic ?? "video"}.mp4`)}
-                                style={{ width: "100%", padding: "11px", fontSize: "13px", fontWeight: "700", color: "#1a1a1a", background: "#f3f3f3", border: "none", borderRadius: "10px", cursor: "pointer" }}>
-                                ⬇ Download Video
+                        {moment >= 2 && (
+                            <button
+                                onClick={() => navigate(`/projects/${id}`)}
+                                style={{ width: "100%", padding: "10px 14px", fontSize: "12.5px", fontWeight: "600", color: "#555", background: "#f3f3f3", border: "1px solid #e5e5e5", borderRadius: "8px", cursor: "pointer", display: "flex", alignItems: "center", gap: "8px", justifyContent: "center" }}
+                            >
+                                ⊞ View project
                             </button>
                         )}
-                        <button onClick={() => navigate("/generate")} style={{ width: "100%", padding: "11px", fontSize: "13px", fontWeight: "700", color: "#fff", background: "#1a1a1a", border: "none", borderRadius: "10px", cursor: "pointer" }}>
-                            + New Project
-                        </button>
-                        <button onClick={() => navigate("/projects")} style={{ width: "100%", padding: "11px", fontSize: "13px", fontWeight: "700", color: "#1a1a1a", background: "#f3f3f3", border: "none", borderRadius: "10px", cursor: "pointer" }}>
-                            All Projects
+                        <button
+                            onClick={() => navigate(`/generate?project_id=${id}&mode=add_format`)}
+                            style={{ width: "100%", padding: "10px 14px", fontSize: "12.5px", fontWeight: "600", color: "#999", background: "transparent", border: "1px dashed #d5d5d5", borderRadius: "8px", cursor: "pointer" }}
+                        >
+                            + Add format
                         </button>
                     </div>
                 </div>
 
-                <div style={{ flex: 1, height: "100%", overflowY: "auto", boxSizing: "border-box", padding: "32px 40px", background: "#fafafa" }}>
-                    {activeSegment === "publishing"
-                        ? <RepublishPanel
-                            state={state}
-                            platforms={republishPlatforms}
-                            setPlatforms={setRepublishPlatforms}
-                            onPublish={handleRepublish}
-                            publishing={publishing}
-                            result={publishResult}
-                          />
-                        : <StageOutput
-                            state={state}
-                            currentStep={activeSegment}
-                            selectedThumbnail={selectedThumbnail}
-                            setSelectedThumbnail={setSelectedThumbnail}
-                            audioRef={audioRef}
-                          />
-                    }
-                </div>
+                {/* MAIN PANEL */}
+                <div style={{ flex: 1, overflowY: "auto", padding: "28px 36px", background: "#fff" }}>
 
+                    {/* Moment 1 — Generating */}
+                    {moment === 1 && activeTrack && (
+                        <div>
+                            <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", textTransform: "uppercase", color: "#999", marginBottom: "20px" }}>
+                                {activeFormat?.toUpperCase()} TRACK · {activeTrack.current_step?.replace(/_/g, " ").toUpperCase() ?? "QUEUED"}
+                            </div>
+
+                            {activeTrack.status === "stage_failed" && (
+                                <div style={{ marginBottom: "20px", padding: "14px 16px", borderRadius: "10px", background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.25)" }}>
+                                    <div style={{ fontSize: "13px", fontWeight: "700", color: "#c0392b", marginBottom: "4px" }}>
+                                        Stopped at {activeTrack.current_step?.replace(/_/g, " ")}
+                                    </div>
+                                    {trackState?.last_error?.message && (
+                                        <div style={{ fontSize: "12px", color: "#a33", marginBottom: "10px", fontFamily: "monospace" }}>
+                                            {trackState.last_error.message}
+                                        </div>
+                                    )}
+                                    <button
+                                        onClick={() => handleRegenerate(activeFormat, activeTrack.current_step)}
+                                        disabled={regenerating}
+                                        style={{ padding: "8px 16px", fontSize: "12.5px", fontWeight: "700", color: "#fff", background: regenerating ? "#e08585" : "#c0392b", border: "none", borderRadius: "8px", cursor: regenerating ? "not-allowed" : "pointer" }}
+                                    >
+                                        {regenerating ? "Regenerating..." : "Regenerate this stage"}
+                                    </button>
+                                </div>
+                            )}
+
+                            <div style={{ display: "flex", flexDirection: "column" }}>
+                                {stages.map((stage, i) => {
+                                    const ss = stageStatus(stage.key, activeTrack.current_step, stages)
+                                    const isImg = stage.key === "image_generation"
+                                    return (
+                                        <div key={stage.key} style={{ display: "flex", alignItems: "center", padding: "12px 0", borderBottom: i < stages.length - 1 ? "1px solid #f0f0f0" : "none" }}>
+                                            <div style={{ width: "20px", marginRight: "14px", flexShrink: 0, textAlign: "center" }}>
+                                                {ss === "done" && <span style={{ color: "#22c55e", fontSize: "12px" }}>✓</span>}
+                                                {ss === "active" && <span style={{ color: "#3b82f6", fontSize: "14px", animation: "spin 1.5s linear infinite", display: "inline-block" }}>◌</span>}
+                                                {ss === "pending" && <span style={{ color: "#ddd", fontSize: "12px" }}>—</span>}
+                                            </div>
+                                            <span style={{
+                                                fontSize: "14px",
+                                                fontWeight: ss === "active" ? "600" : "400",
+                                                color: ss === "done" ? "#999"
+                                                    : ss === "active" ? "#1a1a1a"
+                                                    : "#ccc",
+                                            }}>
+                                                {stage.label}
+                                            </span>
+                                            {ss === "active" && isImg && trackState?.image_urls?.length > 0 && (
+                                                <span style={{ marginLeft: "auto", fontSize: "12px", fontWeight: "700", color: "#3b82f6" }}>
+                                                    {trackState.image_urls.length}/{(trackState.scene_plan ?? []).length || "?"}
+                                                </span>
+                                            )}
+                                        </div>
+                                    )
+                                })}
+                            </div>
+
+                            {/* Stage output preview */}
+                            {trackState && (
+                                <div style={{ marginTop: "28px" }}>
+                                    <TrackOutput state={trackState} format={activeFormat} />
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Moment 2 — Ready to publish */}
+                    {moment === 2 && (
+                        <div>
+                            {/* Format tabs */}
+                            <div style={{ display: "flex", gap: "8px", marginBottom: "24px" }}>
+                                {tracks.map(t => (
+                                    <button
+                                        key={t.format}
+                                        onClick={() => setActiveFormat(t.format)}
+                                        style={{
+                                            padding: "8px 18px",
+                                            fontSize: "13px",
+                                            fontWeight: "600",
+                                            borderRadius: "8px",
+                                            border: "none",
+                                            cursor: "pointer",
+                                            background: activeFormat === t.format ? "#1a1a1a" : "#f3f3f3",
+                                            color: activeFormat === t.format ? "#fff" : "#777",
+                                        }}
+                                    >
+                                        {t.format.charAt(0).toUpperCase() + t.format.slice(1)}
+                                    </button>
+                                ))}
+                            </div>
+                            {trackState && <TrackOutput state={trackState} format={activeFormat} />}
+                            {publishResult && (
+                                <div style={{ marginTop: "16px", padding: "14px 16px", borderRadius: "10px", background: publishResult.success ? "rgba(34,197,94,0.08)" : "rgba(239,68,68,0.08)", border: `1px solid ${publishResult.success ? "rgba(34,197,94,0.3)" : "rgba(239,68,68,0.3)"}` }}>
+                                    <span style={{ fontSize: "13px", fontWeight: "600", color: publishResult.success ? "#16a34a" : "#c0392b" }}>
+                                        {publishResult.success ? "Published successfully!" : publishResult.error}
+                                    </span>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Moment 3 — Published */}
+                    {moment === 3 && (
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", gap: "16px", textAlign: "center" }}>
+                            <div style={{ width: "56px", height: "56px", borderRadius: "50%", background: "rgba(34,197,94,0.12)", border: "2px solid #22c55e", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "22px", color: "#22c55e" }}>✓</div>
+                            <div>
+                                <div style={{ fontSize: "20px", fontWeight: "700", color: "#1a1a1a", marginBottom: "8px" }}>Published successfully</div>
+                                <div style={{ fontSize: "13px", color: "#999" }}>
+                                    {tracks.filter(t => t.format === "video").length > 0 && "Video on YouTube"}
+                                    {tracks.filter(t => t.format === "blog").length > 0 && " · Blog on WordPress"}
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => navigate(`/projects/${id}`)}
+                                style={{ marginTop: "8px", padding: "12px 28px", fontSize: "14px", fontWeight: "700", color: "#fff", background: "#1a1a1a", border: "none", borderRadius: "8px", cursor: "pointer" }}
+                            >
+                                View project →
+                            </button>
+                        </div>
+                    )}
+                </div>
             </div>
+
+            <style>{`
+                @keyframes spin { to { transform: rotate(360deg); } }
+            `}</style>
         </Shell>
     )
 }
 
-function RepublishPanel({ state, platforms, setPlatforms, onPublish, publishing, result }) {
-    const seo = state.seo_data ?? {}
-    const publishedUrls = state.publish_data?.platforms ?? {}
+function TrackOutput({ state, format }) {
+    if (!state) return null
 
-    return (
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-
-            <Card>
-                <SectionLabel>Video Preview</SectionLabel>
-                {state.video_url
-                    ? <video controls src={state.video_url} style={{ width: "100%", borderRadius: "10px" }} />
-                    : <div style={{ color: "#bbb", fontSize: "14px" }}>No video available.</div>
-                }
-            </Card>
-
-            <Card>
-                <SectionLabel>Publish Details</SectionLabel>
-                <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                    {(state.thumbnail_urls ?? [])[0] && (
-                        <img src={state.thumbnail_urls[0]} alt="Thumbnail" style={{ width: "100%", borderRadius: "10px" }} />
-                    )}
-                    <div>
-                        <div style={{ fontSize: "11px", fontWeight: "700", color: "#bbb", marginBottom: "4px" }}>TITLE</div>
-                        <div style={{ fontSize: "15px", fontWeight: "700", color: "#1a1a1a" }}>{seo.title || "—"}</div>
-                    </div>
-                    <div>
-                        <div style={{ fontSize: "11px", fontWeight: "700", color: "#bbb", marginBottom: "4px" }}>DESCRIPTION</div>
-                        <div style={{ fontSize: "13.5px", color: "#555", lineHeight: 1.6 }}>{seo.description || "—"}</div>
-                    </div>
+    if (format === "video") {
+        if (state.video_url) return (
+            <div>
+                <video controls src={state.video_url} style={{ width: "100%", borderRadius: "10px", maxHeight: "400px", background: "#000" }} />
+                <div style={{ marginTop: "10px", fontSize: "12.5px", color: "#999" }}>
+                    {state.topic} · {state.duration}s · {state.video_type?.replace(/_/g, " ")} · {state.style?.replace(/_/g, " ")}
                 </div>
-            </Card>
+            </div>
+        )
+        if (state.image_urls?.length > 0) return (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "8px" }}>
+                {state.image_urls.map((img, i) => (
+                    <div key={i} style={{ aspectRatio: "16/9", borderRadius: "6px", overflow: "hidden", background: "#f3f3f3", border: "1px solid #eaeaea" }}>
+                        <img src={img.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    </div>
+                ))}
+            </div>
+        )
+        if (state.script) return (
+            <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555", whiteSpace: "pre-wrap", fontFamily: "monospace" }}>
+                {state.script.slice(0, 600)}{state.script.length > 600 ? "..." : ""}
+            </div>
+        )
+        if (state.research) return (
+            <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555" }}>
+                {state.research.slice(0, 500)}{state.research.length > 500 ? "..." : ""}
+            </div>
+        )
+    }
 
-            <Card>
-                <SectionLabel>Select Platforms</SectionLabel>
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "20px" }}>
-                    {["youtube", "instagram", "tiktok", "facebook"].map(p => (
-                        <label key={p} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", padding: "12px 14px", background: platforms[p] ? "#f7f7f7" : "#fff", border: `1px solid ${platforms[p] ? "#1a1a1a" : "#e5e5e5"}`, borderRadius: "10px" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                                <input
-                                    type="checkbox"
-                                    checked={platforms[p]}
-                                    onChange={e => setPlatforms(prev => ({ ...prev, [p]: e.target.checked }))}
-                                    style={{ width: "16px", height: "16px", accentColor: "#1a1a1a" }}
-                                />
-                                <span style={{ fontSize: "14px", fontWeight: "600", color: "#1a1a1a", textTransform: "capitalize" }}>{p}</span>
-                            </div>
-                            {publishedUrls[p] && (
-                                <a href={publishedUrls[p]} target="_blank" rel="noreferrer" style={{ fontSize: "11px", color: "#3b82f6", fontWeight: "700", textDecoration: "none" }}>
-                                    Previously published ↗
-                                </a>
-                            )}
-                        </label>
-                    ))}
+    if (format === "blog") {
+        if (state.blog_content?.body) return (
+            <div>
+                {state.cover_image_url && (
+                    <img src={state.cover_image_url} alt="" style={{ width: "100%", maxHeight: "260px", objectFit: "cover", borderRadius: "10px", marginBottom: "18px" }} />
+                )}
+                <div style={{ fontSize: "18px", fontWeight: "700", color: "#1a1a1a", marginBottom: "10px" }}>{state.blog_content.title}</div>
+                {state.blog_content.meta_description && (
+                    <div style={{ fontSize: "13px", fontStyle: "italic", color: "#999", marginBottom: "14px" }}>{state.blog_content.meta_description}</div>
+                )}
+                <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555" }}>
+                    {state.blog_content.body.slice(0, 800)}{state.blog_content.body.length > 800 ? "..." : ""}
                 </div>
-
-                {result && (
-                    <div style={{ marginBottom: "14px", padding: "12px 16px", borderRadius: "10px", background: result.success ? "#f0fdf4" : "#fff0f0", border: `1px solid ${result.success ? "#bbf7d0" : "#fca5a5"}` }}>
-                        {result.success ? (
-                            <div>
-                                <div style={{ fontSize: "13px", fontWeight: "700", color: "#16a34a", marginBottom: "6px" }}>Published successfully!</div>
-                                {Object.entries(result.data?.platforms ?? {}).map(([platform, url]) => (
-                                    <a key={platform} href={url} target="_blank" rel="noreferrer" style={{ display: "block", fontSize: "13px", color: "#3b82f6", textDecoration: "none", fontWeight: "600", textTransform: "capitalize" }}>
-                                        {platform}: {url} ↗
-                                    </a>
-                                ))}
-                            </div>
-                        ) : (
-                            <div style={{ fontSize: "13px", fontWeight: "700", color: "#b91c1c" }}>{result.error}</div>
-                        )}
+                {state.blog_content.tags?.length > 0 && (
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "14px" }}>
+                        {state.blog_content.tags.map(tag => (
+                            <span key={tag} style={{ padding: "4px 10px", fontSize: "11px", fontWeight: "600", color: "#555", background: "#f3f3f3", borderRadius: "999px" }}>{tag}</span>
+                        ))}
                     </div>
                 )}
+                {state.seo?.slug && (
+                    <div style={{ marginTop: "20px", padding: "14px 16px", background: "#fafafa", border: "1px solid #ececec", borderRadius: "10px" }}>
+                        <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.08em", textTransform: "uppercase", color: "#999", marginBottom: "8px" }}>SEO</div>
+                        <div style={{ fontSize: "12.5px", color: "#555", lineHeight: 1.9 }}>
+                            <div><strong style={{ color: "#1a1a1a" }}>Slug:</strong> /{state.seo.slug}</div>
+                            {state.seo.focus_keyword && <div><strong style={{ color: "#1a1a1a" }}>Focus keyword:</strong> {state.seo.focus_keyword}</div>}
+                        </div>
+                    </div>
+                )}
+            </div>
+        )
+        if (state.research) return (
+            <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555" }}>
+                {state.research.slice(0, 500)}{state.research.length > 500 ? "..." : ""}
+            </div>
+        )
+    }
 
-                <button
-                    onClick={onPublish}
-                    disabled={publishing || !Object.values(platforms).some(Boolean)}
-                    style={{ width: "100%", padding: "14px", fontSize: "14px", fontWeight: "700", color: "#fff", background: "#1a1a1a", border: "none", borderRadius: "10px", cursor: publishing ? "not-allowed" : "pointer", opacity: publishing ? 0.6 : 1 }}
-                >
-                    {publishing ? "Publishing..." : "Publish Now"}
-                </button>
-            </Card>
-
-        </div>
-    )
+    return <div style={{ color: "#bbb", fontSize: "13px" }}>Generating...</div>
 }
 
 function Shell({ children }) {
     return (
-        <div style={{ fontFamily: "system-ui, -apple-system, sans-serif", margin: 0, padding: 0, background: "#fff" }}>
+        <div style={{ fontFamily: "system-ui, -apple-system, sans-serif", background: "#fff", minHeight: "100vh", color: "#1a1a1a" }}>
             <Navbar />
             <div style={{ height: "56px" }} />
             {children}
         </div>
     )
-}
-
-function Btn({ label, onClick, secondary, disabled }) {
-    return (
-        <button onClick={onClick} disabled={disabled} style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700", color: secondary ? "#1a1a1a" : "#fff", background: secondary ? "#f3f3f3" : "#1a1a1a", border: "none", borderRadius: "10px", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1 }}>
-            {label}
-        </button>
-    )
-}
-
-function Card({ children }) {
-    return <div style={{ background: "#fff", border: "1px solid #ececec", borderRadius: "14px", padding: "28px" }}>{children}</div>
-}
-
-function SectionLabel({ children }) {
-    return <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.06em", textTransform: "uppercase", color: "#999", marginBottom: "14px" }}>{children}</div>
-}
-
-function StageControls({ state, currentStep, isReview, isAwaiting, acting, onContinue, onRegenerate, onSkip, publishPlatforms, setPublishPlatforms, audioRef }) {
-    const isPubStage = currentStep === "publishing" || state?.status === "awaiting_publish"
-
-    if (isPubStage) {
-        return (
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.06em", textTransform: "uppercase", color: "#999" }}>Platforms</div>
-                {["youtube", "instagram", "tiktok", "facebook"].map(p => (
-                    <label key={p} style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", fontSize: "14px", fontWeight: "600", color: "#1a1a1a", textTransform: "capitalize" }}>
-                        <input type="checkbox" checked={publishPlatforms[p]} onChange={e => setPublishPlatforms(prev => ({ ...prev, [p]: e.target.checked }))} />
-                        {p}
-                    </label>
-                ))}
-                <div style={{ height: "8px" }} />
-                <Btn label="Publish Now" onClick={() => onContinue("publishing", Object.keys(publishPlatforms).filter(k => publishPlatforms[k]))} disabled={acting} />
-                <Btn label="Schedule" onClick={() => {}} secondary disabled={acting} />
-                <button
-                    onClick={onSkip}
-                    disabled={acting}
-                    style={{
-                        width: "100%",
-                        padding: "12px",
-                        fontSize: "13px",
-                        fontWeight: "600",
-                        color: "#888",
-                        background: "transparent",
-                        border: "1px dashed #ccc",
-                        borderRadius: "10px",
-                        cursor: acting ? "not-allowed" : "pointer",
-                        opacity: acting ? 0.5 : 1,
-                        marginTop: "4px",
-                    }}
-                >
-                    Skip Publishing
-                </button>
-            </div>
-        )
-    }
-
-    if (!isReview || !isAwaiting) {
-        return (
-            <div>
-                <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.06em", textTransform: "uppercase", color: "#999", marginBottom: "8px" }}>Status</div>
-                <div style={{ fontSize: "15px", fontWeight: "600", color: "#1a1a1a" }}>{STATUS_LABEL[state?.status] ?? "Processing..."}</div>
-            </div>
-        )
-    }
-
-    const controls = {
-        research:         <><Btn label="Continue" onClick={() => onContinue("research")} disabled={acting} /><Btn label="Regenerate" onClick={() => onRegenerate("research")} secondary disabled={acting} /></>,
-        script:           <><Btn label="Continue" onClick={() => onContinue("script")} disabled={acting} /><Btn label="Regenerate" onClick={() => onRegenerate("script")} secondary disabled={acting} /></>,
-        scene_planning:   <><Btn label="Continue" onClick={() => onContinue("scene_planning")} disabled={acting} /><Btn label="Regenerate All" onClick={() => onRegenerate("scene_planning")} secondary disabled={acting} /></>,
-        image_generation: <><Btn label="Continue" onClick={() => onContinue("image_generation")} disabled={acting} /><Btn label="Regenerate All" onClick={() => onRegenerate("image_generation")} secondary disabled={acting} /></>,
-        voice_generation: (
-            <>
-                <button onClick={() => audioRef.current?.play()} style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700", color: "#fff", background: "#1a1a1a", border: "none", borderRadius: "10px", cursor: "pointer" }}>▶ Play</button>
-                <button onClick={() => audioRef.current?.pause()} style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700", color: "#1a1a1a", background: "#f3f3f3", border: "none", borderRadius: "10px", cursor: "pointer" }}>⏸ Pause</button>
-                <Btn label="Continue" onClick={() => onContinue("voice_generation")} disabled={acting} />
-                <Btn label="Regenerate" onClick={() => onRegenerate("voice_generation")} secondary disabled={acting} />
-            </>
-        ),
-        video_review: (
-            <>
-                <Btn label="Continue" onClick={() => onContinue("video_review")} disabled={acting} />
-                <Btn label="Regenerate Video" onClick={() => onRegenerate("video_review")} secondary disabled={acting} />
-                {state?.video_url && (
-                    <button onClick={() => downloadFile(state.video_url, `${state.topic ?? "video"}.mp4`)}
-                        style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700", color: "#1a1a1a", background: "#f3f3f3", border: "none", borderRadius: "10px", cursor: "pointer" }}>
-                        ⬇ Download Video
-                    </button>
-                )}
-            </>
-        ),
-        thumbnail_generation: <><Btn label="Continue" onClick={() => onContinue("thumbnail_generation")} disabled={acting} /><Btn label="Generate More" onClick={() => onRegenerate("thumbnail_generation")} secondary disabled={acting} /></>,
-        seo_generation:       <><Btn label="Continue" onClick={() => onContinue("seo_generation")} disabled={acting} /><Btn label="Regenerate SEO" onClick={() => onRegenerate("seo_generation")} secondary disabled={acting} /></>,
-    }
-
-    const content = controls[currentStep]
-    if (!content) return null
-    return <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>{content}</div>
-}
-
-function ImageCarousel({ images, expectedTotal }) {
-    const [index, setIndex] = useState(0)
-    const total = images.length
-    if (total === 0) return <div style={{ color: "#bbb", fontSize: "14px", padding: "20px 0" }}>Generating images... check back in 30 seconds.</div>
-
-    const prev = () => setIndex(i => (i - 1 + total) % total)
-    const next = () => setIndex(i => (i + 1) % total)
-    const img = images[index]
-    const stillGenerating = expectedTotal > 0 && total < expectedTotal
-
-    return (
-        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-            <div style={{ position: "relative", width: "100%", aspectRatio: "16/9", borderRadius: "12px", overflow: "hidden", background: "#eee" }}>
-                <img src={img.url} alt={`Scene ${img.scene_number}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                <div style={{ position: "absolute", top: "12px", left: "12px", background: "rgba(0,0,0,0.55)", color: "#fff", fontSize: "11px", fontWeight: "700", padding: "4px 10px", borderRadius: "999px" }}>
-                    Scene {img.scene_number}
-                </div>
-                {total > 1 && (
-                    <>
-                        <button onClick={prev} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", width: "36px", height: "36px", borderRadius: "50%", background: "rgba(0,0,0,0.45)", color: "#fff", border: "none", fontSize: "16px", cursor: "pointer" }}>‹</button>
-                        <button onClick={next} style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", width: "36px", height: "36px", borderRadius: "50%", background: "rgba(0,0,0,0.45)", color: "#fff", border: "none", fontSize: "16px", cursor: "pointer" }}>›</button>
-                    </>
-                )}
-            </div>
-            <div style={{ display: "flex", gap: "8px", overflowX: "auto", paddingBottom: "4px" }}>
-                {images.map((img, i) => (
-                    <div key={i} onClick={() => setIndex(i)} style={{ flexShrink: 0, width: "72px", height: "48px", borderRadius: "6px", overflow: "hidden", border: i === index ? "2px solid #1a1a1a" : "2px solid transparent", cursor: "pointer" }}>
-                        <img src={img.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                    </div>
-                ))}
-                {stillGenerating && (
-                    <div style={{ flexShrink: 0, width: "72px", height: "48px", borderRadius: "6px", background: "#f0f0f0", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "10px", color: "#bbb" }}>...</div>
-                )}
-            </div>
-            <div style={{ fontSize: "12px", color: "#999", textAlign: "center" }}>
-                {total}{expectedTotal > 0 ? ` of ${expectedTotal}` : ""} images generated
-            </div>
-        </div>
-    )
-}
-
-function StageOutput({ state, currentStep, selectedThumbnail, setSelectedThumbnail, audioRef }) {
-    const empty = <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "#ccc", fontSize: "15px" }}>Pipeline starting...</div>
-    if (!state) return empty
-
-    if (currentStep === "research" && state.research) return (
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-            <Card>
-                <SectionLabel>Research</SectionLabel>
-                <div style={{ fontSize: "15px", lineHeight: 1.75, color: "#333", whiteSpace: "pre-wrap" }}>{state.research}</div>
-            </Card>
-            {(state.sources ?? []).length > 0 && (
-                <Card>
-                    <SectionLabel>Sources</SectionLabel>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                        {state.sources.map((src, i) => (
-                            <a
-                                key={i}
-                                href={src.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{
-                                    display: "block",
-                                    padding: "12px 14px",
-                                    background: "#f7f7f7",
-                                    borderRadius: "10px",
-                                    textDecoration: "none",
-                                    borderLeft: "3px solid #1a1a1a",
-                                }}
-                            >
-                                <div style={{ fontSize: "13.5px", fontWeight: "700", color: "#1a1a1a", marginBottom: "4px" }}>
-                                    {src.title || src.url}
-                                </div>
-                                {src.snippet && (
-                                    <div style={{ fontSize: "12.5px", color: "#666", lineHeight: 1.5 }}>
-                                        {src.snippet}
-                                    </div>
-                                )}
-                                <div style={{ fontSize: "11px", color: "#3b82f6", marginTop: "4px", wordBreak: "break-all" }}>
-                                    {src.url}
-                                </div>
-                            </a>
-                        ))}
-                    </div>
-                </Card>
-            )}
-        </div>
-    )
-
-    if (currentStep === "script" && state.script) return (
-        <Card><SectionLabel>Script</SectionLabel><div style={{ fontSize: "14.5px", lineHeight: 1.75, color: "#333", whiteSpace: "pre-wrap", fontFamily: "monospace" }}>{state.script}</div></Card>
-    )
-
-    if (currentStep === "scene_planning") return (
-        <Card>
-            <SectionLabel>Scene Plan</SectionLabel>
-            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                {(state.scene_plan ?? []).map((scene, i) => (
-                    <div key={i} style={{ padding: "16px", background: "#f7f7f7", borderRadius: "10px" }}>
-                        <div style={{ fontSize: "11px", fontWeight: "700", color: "#aaa", marginBottom: "6px" }}>SCENE {scene.scene_number}</div>
-                        <div style={{ fontSize: "14px", fontWeight: "600", color: "#1a1a1a", marginBottom: "6px", lineHeight: 1.4 }}>{scene.narration}</div>
-                        <div style={{ fontSize: "13px", color: "#666", marginBottom: "4px" }}>{scene.visual_description}</div>
-                        <div style={{ fontSize: "11px", color: "#bbb" }}>{scene.duration}s</div>
-                    </div>
-                ))}
-            </div>
-        </Card>
-    )
-
-    if (currentStep === "image_generation") {
-        const expectedTotal = (state.scene_plan ?? []).length
-        return (
-            <Card>
-                <SectionLabel>Generated Images</SectionLabel>
-                <ImageCarousel images={state.image_urls ?? []} expectedTotal={expectedTotal} />
-            </Card>
-        )
-    }
-
-    if (currentStep === "voice_generation") return (
-        <Card>
-            <SectionLabel>Voice</SectionLabel>
-            {state.audio_url
-                ? <audio ref={audioRef} controls src={state.audio_url} style={{ width: "100%", marginTop: "8px" }} />
-                : <div style={{ color: "#bbb", fontSize: "14px" }}>Audio not available.</div>
-            }
-        </Card>
-    )
-
-    if (currentStep === "subtitle_generation") return (
-        <Card><SectionLabel>Generating Subtitles</SectionLabel><div style={{ color: "#888", fontSize: "14px" }}>Creating subtitle file...</div></Card>
-    )
-
-    if (currentStep === "video_assembly") return (
-        <Card>
-            <SectionLabel>Video Assembly</SectionLabel>
-            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                {["Combining Images", "Adding Voice", "Burning Subtitles", "Finalizing Video"].map((s, i) => (
-                    <div key={i} style={{ display: "flex", alignItems: "center", gap: "12px", fontSize: "15px", color: "#555" }}>
-                        <span>⏳</span>{s}
-                    </div>
-                ))}
-            </div>
-        </Card>
-    )
-
-    if (currentStep === "video_review") return (
-        <Card>
-            <SectionLabel>Video</SectionLabel>
-            {state.video_url
-                ? <video controls src={state.video_url} style={{ width: "100%", borderRadius: "10px" }} />
-                : <div style={{ color: "#bbb", fontSize: "14px" }}>Video not ready yet...</div>
-            }
-        </Card>
-    )
-
-    if (currentStep === "thumbnail_generation") {
-        const thumbs = state.thumbnail_urls ?? []
-        return (
-            <Card>
-                <SectionLabel>Thumbnails</SectionLabel>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px" }}>
-                    {thumbs.map((url, i) => (
-                        <div key={i} onClick={() => setSelectedThumbnail(i)} style={{ borderRadius: "8px", overflow: "hidden", aspectRatio: "16/9", border: selectedThumbnail === i ? "3px solid #1a1a1a" : "3px solid transparent", cursor: "pointer" }}>
-                            <img src={url} alt={`Thumbnail ${i + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                        </div>
-                    ))}
-                    {thumbs.length === 0 && <div style={{ color: "#bbb", fontSize: "14px" }}>No thumbnails available.</div>}
-                </div>
-            </Card>
-        )
-    }
-
-    if (currentStep === "seo_generation") {
-        const seo = state.seo_data ?? {}
-        return (
-            <div style={{ display: "flex", gap: "24px" }}>
-                <div style={{ flex: 1 }}>
-                    <Card>
-                        <SectionLabel>SEO</SectionLabel>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-                            {[["Title", seo.title], ["Description", seo.description], ["Tags", Array.isArray(seo.tags) ? seo.tags.join(", ") : seo.tags], ["Category", seo.category], ["Hashtags", Array.isArray(seo.hashtags) ? seo.hashtags.join(" ") : seo.hashtags]].map(([k, v]) => (
-                                <div key={k}>
-                                    <div style={{ fontSize: "11px", fontWeight: "700", color: "#bbb", marginBottom: "4px" }}>{k.toUpperCase()}</div>
-                                    <div style={{ fontSize: "14px", color: v ? "#333" : "#ddd", lineHeight: 1.5 }}>{v || "—"}</div>
-                                </div>
-                            ))}
-                        </div>
-                    </Card>
-                </div>
-                {state.video_url && (
-                    <div style={{ width: "340px", flexShrink: 0 }}>
-                        <video controls src={state.video_url} style={{ width: "100%", borderRadius: "12px" }} />
-                    </div>
-                )}
-            </div>
-        )
-    }
-
-    if (currentStep === "publishing" || state?.status === "awaiting_publish") {
-        const seo = state.seo_data ?? {}
-        return (
-            <Card>
-                <SectionLabel>Publishing</SectionLabel>
-                {state.video_url && <video controls src={state.video_url} style={{ width: "100%", borderRadius: "10px", marginBottom: "16px" }} />}
-                {(state.thumbnail_urls ?? [])[0] && <img src={state.thumbnail_urls[0]} alt="Thumbnail" style={{ width: "100%", borderRadius: "10px", marginBottom: "16px" }} />}
-                <div style={{ fontSize: "16px", fontWeight: "700", marginBottom: "8px" }}>{seo.title}</div>
-                <div style={{ fontSize: "13.5px", color: "#555", lineHeight: 1.5 }}>{seo.description}</div>
-            </Card>
-        )
-    }
-
-    if (state.research) return (
-        <Card><SectionLabel>Research</SectionLabel><div style={{ fontSize: "15px", lineHeight: 1.75, color: "#333", whiteSpace: "pre-wrap" }}>{state.research}</div></Card>
-    )
-
-    return empty
 }

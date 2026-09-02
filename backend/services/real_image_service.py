@@ -28,8 +28,8 @@ def _clean_query(raw: str) -> str:
     return text
 
 
-def _convert_and_save(image_bytes: bytes, output_path: Path):
-    """Convert any image format to a properly sized 1920x1080 PNG."""
+def _convert_and_save(image_bytes: bytes, output_path: Path, target_width: int = TARGET_WIDTH, target_height: int = TARGET_HEIGHT):
+    """Convert any image format to a properly sized, center-cropped PNG at the given dimensions."""
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
 
     # Reject tiny placeholder images
@@ -39,20 +39,20 @@ def _convert_and_save(image_bytes: bytes, output_path: Path):
         )
 
     img_ratio    = img.width / img.height
-    target_ratio = TARGET_WIDTH / TARGET_HEIGHT
+    target_ratio = target_width / target_height
 
     if img_ratio > target_ratio:
-        new_height = TARGET_HEIGHT
-        new_width  = int(img.width * TARGET_HEIGHT / img.height)
+        new_height = target_height
+        new_width  = int(img.width * target_height / img.height)
     else:
-        new_width  = TARGET_WIDTH
-        new_height = int(img.height * TARGET_WIDTH / img.width)
+        new_width  = target_width
+        new_height = int(img.height * target_width / img.width)
 
     img = img.resize((new_width, new_height), Image.LANCZOS)
 
-    left = (new_width  - TARGET_WIDTH)  // 2
-    top  = (new_height - TARGET_HEIGHT) // 2
-    img  = img.crop((left, top, left + TARGET_WIDTH, top + TARGET_HEIGHT))
+    left = (new_width  - target_width)  // 2
+    top  = (new_height - target_height) // 2
+    img  = img.crop((left, top, left + target_width, top + target_height))
 
     img.save(str(output_path), format="PNG")
 
@@ -60,7 +60,7 @@ def _convert_and_save(image_bytes: bytes, output_path: Path):
 class RealImageService:
 
     @staticmethod
-    def download_image(url: str, output_path: Path) -> str:
+    def download_image(url: str, output_path: Path, target_width: int = TARGET_WIDTH, target_height: int = TARGET_HEIGHT) -> str:
         headers = {
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -76,11 +76,11 @@ class RealImageService:
         if "image" not in content_type:
             raise ValueError(f"URL did not return an image (got {content_type}): {url}")
 
-        _convert_and_save(response.content, output_path)
+        _convert_and_save(response.content, output_path, target_width, target_height)
         return str(output_path)
 
     @staticmethod
-    def fetch(query: str, output_path: Path) -> str:
+    def fetch(query: str, output_path: Path, target_width: int = TARGET_WIDTH, target_height: int = TARGET_HEIGHT) -> str:
         """Search Google Images via SerpApi, download and normalise the first usable result."""
 
         if not SERPAPI_KEY:
@@ -110,7 +110,7 @@ class RealImageService:
             if not url or not url.startswith("http"):
                 continue
             try:
-                return RealImageService.download_image(url, output_path)
+                return RealImageService.download_image(url, output_path, target_width, target_height)
             except Exception as e:
                 errors.append(f"{url} -> {e}")
                 continue

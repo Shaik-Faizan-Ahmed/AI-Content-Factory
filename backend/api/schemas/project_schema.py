@@ -1,10 +1,11 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 
 
 class CreateProjectRequest(BaseModel):
 
     topic: str
+    formats: List[str] = ["video"]
     video_type: str = "educational"
     duration: int = 60
     voice: str = "narrator"
@@ -15,3 +16,4 @@ class CreateProjectRequest(BaseModel):
     ai_model: str = "cloud_ai"
     image_source: str = "ai"
     subtitles: bool = True
+    aspect_ratio: str = "16:9"

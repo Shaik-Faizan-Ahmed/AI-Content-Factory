@@ -20,11 +20,13 @@ class ProjectState:
     ai_model: str = "cloud_ai"
     image_source: str = "ai"
     subtitles: bool = True
+    aspect_ratio: str = "16:9"
     status: str = "queued"
     current_step: str = "queued"
     progress: int = 0
     research: str = ""
-    sources: list = field(default_factory=list)  # [{title, url, snippet}] from RAG retrieval
+    sources: list = field(default_factory=list)
+    content_intent_graph: dict = field(default_factory=dict)
     script: str = ""
     scene_plan: list = field(default_factory=list)
     image_paths: list = field(default_factory=list)

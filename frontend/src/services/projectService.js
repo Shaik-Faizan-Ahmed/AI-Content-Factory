@@ -20,6 +20,26 @@ export const createProject = async (payload) => {
     return response.data
 }
 
+export const getProjectTracks = async (projectId) => {
+    const response = await api.get(`/projects/${projectId}/tracks`)
+    return response.data
+}
+
+export const getTrackState = async (projectId, format) => {
+    const response = await api.get(`/projects/${projectId}/tracks/${format}/state`)
+    return response.data
+}
+
+export const continueTrack = async (projectId, format, stage, platforms = []) => {
+    const response = await api.post(`/projects/${projectId}/tracks/${format}/continue`, { stage, platforms })
+    return response.data
+}
+
+export const regenerateTrackStage = async (projectId, format, stage) => {
+    const response = await api.post(`/projects/${projectId}/tracks/${format}/regenerate`, { stage })
+    return response.data
+}
+
 export const continueProject = async (projectId, stage, platforms = ["youtube"]) => {
     const response = await api.post(`/projects/${projectId}/continue`, { stage, platforms })
     return response.data
@@ -32,6 +52,11 @@ export const regenerateStage = async (projectId, stage) => {
 
 export const republishProject = async (projectId, platforms = ["youtube"]) => {
     const response = await api.post(`/projects/${projectId}/republish`, { platforms })
+    return response.data
+}
+
+export const republishTrack = async (projectId, format) => {
+    const response = await api.post(`/projects/${projectId}/tracks/${format}/republish`)
     return response.data
 }
 
@@ -49,18 +74,22 @@ export const subscribeToProjectEvents = (projectId, onMessage, onError) => {
     const token = localStorage.getItem("auth_token")
     const url = `${api.defaults.baseURL}/projects/${projectId}/events?token=${encodeURIComponent(token || "")}`
     const source = new EventSource(url)
-
     source.onmessage = (event) => {
-        try {
-            onMessage(JSON.parse(event.data))
-        } catch (e) {
-            console.error("Failed to parse SSE payload", e)
-        }
+        try { onMessage(JSON.parse(event.data)) }
+        catch (e) { console.error("Failed to parse SSE payload", e) }
     }
+    source.onerror = (event) => { if (onError) onError(event) }
+    return source
+}
 
-    source.onerror = (event) => {
-        if (onError) onError(event)
+export const subscribeToTrackEvents = (projectId, format, onMessage, onError) => {
+    const token = localStorage.getItem("auth_token")
+    const url = `${api.defaults.baseURL}/projects/${projectId}/tracks/${format}/events?token=${encodeURIComponent(token || "")}`
+    const source = new EventSource(url)
+    source.onmessage = (event) => {
+        try { onMessage(JSON.parse(event.data)) }
+        catch (e) { console.error("Failed to parse track SSE payload", e) }
     }
-
+    source.onerror = (event) => { if (onError) onError(event) }
     return source
 }

@@ -10,6 +10,7 @@ from models.project_state import ProjectState
 from services.storage_service import StorageService
 from services.ffmpeg_service import FFmpegService
 from services.project_status_service import ProjectStatusService
+from services.aspect_ratio_service import AspectRatioService
 
 TARGET_W = 1920
 TARGET_H = 1080
@@ -35,6 +36,8 @@ class VideoAgent:
 
         project_dir = StorageService.get_project_path(state.project_id)
         video_dir   = StorageService.get_video_path(state.project_id)
+
+        target_w, target_h = AspectRatioService.dimensions(getattr(state, "aspect_ratio", "16:9"))
 
         scene_plan_path = project_dir / "scene_plan.json"
         with open(scene_plan_path, "r", encoding="utf-8") as f:
@@ -62,7 +65,7 @@ class VideoAgent:
                 clip = (
                     ImageClip(str(image_path))
                     .with_duration(duration)
-                    .resized((TARGET_W, TARGET_H))
+                    .resized((target_w, target_h))
                 )
                 clips.append(clip)
                 print(f"[VideoAgent] Scene {scene_number} added ({duration}s)")

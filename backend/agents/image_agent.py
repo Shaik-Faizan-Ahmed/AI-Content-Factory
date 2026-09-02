@@ -8,6 +8,7 @@ from services.image_service import ImageService
 from services.real_image_service import RealImageService, _clean_query
 from services.project_full_state_service import ProjectFullStateService
 from services.ai_service import AIService
+from services.aspect_ratio_service import AspectRatioService
 
 
 STYLE_PROMPTS = {
@@ -60,6 +61,11 @@ class ImageAgent:
         images_dir   = StorageService.get_images_path(state.project_id)
         image_paths  = []
 
+        # Generate/crop source images at the project's actual aspect ratio so
+        # VideoAgent's later resize is a same-ratio scale, not a stretch that
+        # distorts everything for non-16:9 projects (9:16, 1:1, 4:5).
+        target_w, target_h = AspectRatioService.dimensions(getattr(state, "aspect_ratio", "16:9"))
+
         ai = AIService(ai_model) if use_real else None
 
         for scene in state.scene_plan:
@@ -74,7 +80,7 @@ class ImageAgent:
             if use_real:
                 try:
                     query = _build_search_query(state.topic, visual_description, ai)
-                    RealImageService.fetch(query=query, output_path=image_path)
+                    RealImageService.fetch(query=query, output_path=image_path, target_width=target_w, target_height=target_h)
                     print(f"[ImageAgent] Real image saved: {image_path}")
                     success = True
                 except Exception as e:
@@ -83,7 +89,7 @@ class ImageAgent:
             if not success:
                 try:
                     prompt = f"{style_prompt}\n\nScene: {visual_description}\n\n4k. Professional quality. No text. No watermark."
-                    ImageService.generate_image(prompt=prompt, output_path=image_path)
+                    ImageService.generate_image(prompt=prompt, output_path=image_path, width=target_w, height=target_h)
                     print(f"[ImageAgent] AI image saved: {image_path}")
                     success = True
                 except Exception as e:

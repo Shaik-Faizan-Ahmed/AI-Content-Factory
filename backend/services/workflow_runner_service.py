@@ -1,10 +1,11 @@
 from dataclasses import asdict
 
-from tasks.pipeline_tasks import run_pipeline_task
+from tasks.pipeline_tasks import run_project_task
 
 
 class WorkflowRunnerService:
 
     @staticmethod
-    def start(state):
-        run_pipeline_task.delay(asdict(state))
+    def start(state, formats: list = None):
+        formats = formats or ["video"]
+        run_project_task.delay(asdict(state), formats)

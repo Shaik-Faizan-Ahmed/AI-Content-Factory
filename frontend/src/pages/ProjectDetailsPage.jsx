@@ -1,0 +1,551 @@
+import { useState, useEffect } from "react"
+import { useParams, useNavigate } from "react-router-dom"
+import Navbar from "../components/Navbar"
+import {
+    getProject, getProjectTracks, getTrackState,
+    republishProject, republishTrack,
+} from "../services/projectService"
+
+const FORMAT_LABEL = { video: "Video", blog: "Blog", social: "Social", presentation: "Presentation" }
+const FORMAT_ICON  = { video: "▶", blog: "✍", social: "◈", presentation: "▣" }
+
+function isTrackDone(t) {
+    return t.status === "completed" || t.status === "published"
+}
+
+export default function ProjectDetailsPage() {
+    const { id } = useParams()
+    const navigate = useNavigate()
+
+    const [project, setProject]               = useState(null)
+    const [tracks, setTracks]                 = useState([])
+    const [trackStates, setTrackStates]       = useState({})
+    const [activeFormat, setActiveFormat]     = useState(null)
+    const [loading, setLoading]               = useState(true)
+    const [republishing, setRepublishing]     = useState(false)
+    const [republishResult, setRepublishResult] = useState(null)
+
+    useEffect(() => {
+        (async () => {
+            try {
+                const [proj, trackData] = await Promise.all([
+                    getProject(id),
+                    getProjectTracks(id),
+                ])
+                setProject(proj)
+                const trks = trackData.tracks ?? trackData
+                setTracks(trks)
+
+                const doneTracks = trks.filter(isTrackDone)
+                if (doneTracks.length > 0) setActiveFormat(doneTracks[0].format)
+
+                const states = {}
+                await Promise.all(doneTracks.map(async t => {
+                    try { states[t.format] = await getTrackState(id, t.format) }
+                    catch (e) { console.error(e) }
+                }))
+                setTrackStates(states)
+            } catch (e) {
+                console.error(e)
+            } finally {
+                setLoading(false)
+            }
+        })()
+    }, [id])
+
+    const handleRepublish = async () => {
+        setRepublishing(true)
+        setRepublishResult(null)
+        try {
+            const jobs = []
+            if (trackStates.video) jobs.push(republishProject(id, ["youtube"]))
+            if (trackStates.blog)  jobs.push(republishTrack(id, "blog"))
+
+            const results = await Promise.allSettled(jobs)
+            const failures = results.filter(r => r.status === "rejected")
+
+            if (failures.length === 0) {
+                setRepublishResult({ success: true })
+            } else if (failures.length === results.length) {
+                setRepublishResult({ success: false, error: failures[0].reason?.response?.data?.detail ?? "Re-publish failed." })
+            } else {
+                setRepublishResult({ success: true, error: "One track re-published, the other failed — check it individually." })
+            }
+
+            const proj = await getProject(id)
+            setProject(proj)
+            const refreshed = {}
+            if (trackStates.video) refreshed.video = await getTrackState(id, "video")
+            if (trackStates.blog)  refreshed.blog  = await getTrackState(id, "blog")
+            setTrackStates(prev => ({ ...prev, ...refreshed }))
+        } catch (e) {
+            setRepublishResult({ success: false, error: e?.response?.data?.detail ?? "Re-publish failed." })
+        } finally {
+            setRepublishing(false)
+        }
+    }
+
+    const handleDownloadAll = () => {
+        const urls = []
+        if (trackStates.video?.video_url) urls.push(trackStates.video.video_url)
+        if (trackStates.video?.thumbnail_urls?.length) urls.push(...trackStates.video.thumbnail_urls)
+        urls.forEach(url => {
+            const a = document.createElement("a")
+            a.href = url
+            a.download = ""
+            a.target = "_blank"
+            document.body.appendChild(a)
+            a.click()
+            a.remove()
+        })
+    }
+
+    if (loading) return (
+        <Shell>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "calc(100vh - 56px)", color: "#bbb", fontSize: "14px" }}>
+                Loading project...
+            </div>
+        </Shell>
+    )
+
+    const doneTracks       = tracks.filter(isTrackDone)
+    const videoState       = trackStates.video
+    const blogState        = trackStates.blog
+
+    // Merge both tracks' real publish results — video's PublishService and
+    // blog's BlogPublishService each write their own publish_data.platforms
+    // map, so "published to" reflects whatever actually went out, not a
+    // guess about which platforms exist.
+    const publishedEntries = [
+        ...Object.entries(videoState?.publish_data?.platforms ?? {}),
+        ...Object.entries(blogState?.publish_data?.platforms ?? {}),
+    ].filter(([, url]) => !!url)
+
+    const isPublished  = publishedEntries.length > 0
+    const statusLabel  = isPublished ? "Published"
+        : (doneTracks.length === tracks.length && tracks.length > 0 ? "Ready" : "Generating")
+    const statusColor  = isPublished ? "#16a34a"
+        : statusLabel === "Ready" ? "#2563eb" : "#999"
+    const statusBg     = isPublished ? "#f0fdf4"
+        : statusLabel === "Ready" ? "#eff6ff" : "#f5f5f5"
+    const statusBorder = isPublished ? "#bbf7d0"
+        : statusLabel === "Ready" ? "#bfdbfe" : "#e5e5e5"
+
+    const createdDate = project?.created_at
+        ? new Date(project.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+        : ""
+
+    return (
+        <Shell>
+            <div style={{ display: "flex", height: "calc(100vh - 56px)" }}>
+
+                {/* LEFT SIDEBAR */}
+                <div style={{
+                    width: "260px",
+                    flexShrink: 0,
+                    borderRight: "1px solid #ececec",
+                    display: "flex",
+                    flexDirection: "column",
+                    padding: "28px 20px",
+                    gap: "24px",
+                    overflowY: "auto",
+                    background: "#fff",
+                }}>
+
+                    {/* Title + status */}
+                    <div>
+                        <div style={{ fontSize: "16px", fontWeight: "700", color: "#1a1a1a", lineHeight: 1.3, marginBottom: "10px" }}>
+                            {project?.topic}
+                        </div>
+                        <span style={{
+                            display: "inline-block",
+                            fontSize: "11px",
+                            fontWeight: "700",
+                            color: statusColor,
+                            background: statusBg,
+                            border: `1px solid ${statusBorder}`,
+                            borderRadius: "999px",
+                            padding: "3px 10px",
+                            marginBottom: "8px",
+                        }}>
+                            {statusLabel}
+                        </span>
+                        <div style={{ fontSize: "12px", color: "#aaa" }}>{createdDate}</div>
+                    </div>
+
+                    {/* Format outputs */}
+                    <div>
+                        <SideLabel>Format Outputs</SideLabel>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                            {tracks.map(t => {
+                                const done = isTrackDone(t)
+                                return (
+                                    <div key={t.format} style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        padding: "12px 14px",
+                                        borderRadius: "10px",
+                                        background: "#f7f7f7",
+                                        border: "1px solid #ececec",
+                                    }}>
+                                        <div>
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "3px" }}>
+                                                <span style={{ fontSize: "12px", color: "#888" }}>{FORMAT_ICON[t.format] ?? "•"}</span>
+                                                <span style={{ fontSize: "14px", fontWeight: "700", color: "#1a1a1a" }}>
+                                                    {FORMAT_LABEL[t.format] ?? t.format}
+                                                </span>
+                                            </div>
+                                            <span style={{ fontSize: "11px", fontWeight: "600", color: done ? "#16a34a" : "#aaa" }}>
+                                                {done ? "Done" : (t.current_step?.replace(/_/g, " ") || "In progress")}
+                                            </span>
+                                        </div>
+                                        {done && (
+                                            <button
+                                                onClick={() => setActiveFormat(t.format)}
+                                                style={{
+                                                    padding: "6px 14px",
+                                                    fontSize: "12px",
+                                                    fontWeight: "600",
+                                                    color: activeFormat === t.format ? "#fff" : "#1a1a1a",
+                                                    background: activeFormat === t.format ? "#1a1a1a" : "#fff",
+                                                    border: "1px solid #e5e5e5",
+                                                    borderRadius: "999px",
+                                                    cursor: "pointer",
+                                                    whiteSpace: "nowrap",
+                                                }}
+                                            >
+                                                View
+                                            </button>
+                                        )}
+                                    </div>
+                                )
+                            })}
+                        </div>
+
+                        <button
+                            onClick={() => navigate(`/generate?project_id=${id}&mode=add_format`)}
+                            style={{
+                                width: "100%", marginTop: "10px", padding: "10px 14px",
+                                fontSize: "12.5px", fontWeight: "600", color: "#888",
+                                background: "transparent", border: "1px dashed #d5d5d5",
+                                borderRadius: "8px", cursor: "pointer",
+                            }}
+                        >
+                            + Add format
+                        </button>
+                    </div>
+
+                    {/* Published to */}
+                    {publishedEntries.length > 0 && (
+                        <div>
+                            <SideLabel>Published To</SideLabel>
+                            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                                {publishedEntries.map(([platform, url]) => (
+                                    <a
+                                        key={platform}
+                                        href={url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        style={{
+                                            display: "flex", alignItems: "center", gap: "8px",
+                                            fontSize: "13.5px", fontWeight: "600", color: "#2563eb",
+                                            textDecoration: "none",
+                                        }}
+                                    >
+                                        <span>{platform === "youtube" ? "▶" : platform === "wordpress" ? "✍" : "↗"}</span>
+                                        <span style={{ textTransform: "capitalize" }}>{platform}</span>
+                                        <span style={{ fontSize: "11px" }}>↗</span>
+                                    </a>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Bottom actions */}
+                    <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {republishResult && (
+                            <div style={{
+                                fontSize: "12px", fontWeight: "600",
+                                color: republishResult.success ? "#16a34a" : "#dc2626",
+                                marginBottom: "2px",
+                            }}>
+                                {republishResult.success
+                                    ? (republishResult.error ?? "Re-published successfully.")
+                                    : republishResult.error}
+                            </div>
+                        )}
+                        <button
+                            onClick={handleRepublish}
+                            disabled={republishing || doneTracks.length === 0}
+                            style={{
+                                width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700",
+                                color: "#1a1a1a", background: "#f3f3f3",
+                                border: "1px solid #e5e5e5", borderRadius: "8px",
+                                cursor: republishing ? "not-allowed" : "pointer",
+                                opacity: republishing || doneTracks.length === 0 ? 0.5 : 1,
+                                display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
+                            }}
+                        >
+                            ↻ {republishing ? "Re-publishing..." : "Re-publish"}
+                        </button>
+                        <button
+                            onClick={handleDownloadAll}
+                            disabled={doneTracks.length === 0}
+                            style={{
+                                width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700",
+                                color: "#fff", background: "#1a1a1a",
+                                border: "none", borderRadius: "8px",
+                                cursor: doneTracks.length === 0 ? "not-allowed" : "pointer",
+                                opacity: doneTracks.length === 0 ? 0.5 : 1,
+                                display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
+                            }}
+                        >
+                            ⬇ Download all
+                        </button>
+                    </div>
+                </div>
+
+                {/* MAIN PANEL */}
+                <div style={{ flex: 1, overflowY: "auto", padding: "32px 40px", background: "#fafafa" }}>
+                    {doneTracks.length === 0 ? (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "#bbb", fontSize: "14px", textAlign: "center" }}>
+                            No outputs are ready yet.<br />
+                            <span
+                                onClick={() => navigate(`/projects/${id}/workspace`)}
+                                style={{ marginTop: "8px", display: "block", color: "#2563eb", cursor: "pointer", fontWeight: "600" }}
+                            >
+                                View workspace →
+                            </span>
+                        </div>
+                    ) : (
+                        <>
+                            {/* Format tabs */}
+                            <div style={{ display: "flex", gap: "8px", marginBottom: "24px" }}>
+                                {doneTracks.map(t => (
+                                    <button
+                                        key={t.format}
+                                        onClick={() => setActiveFormat(t.format)}
+                                        style={{
+                                            padding: "8px 20px",
+                                            fontSize: "13px",
+                                            fontWeight: "600",
+                                            borderRadius: "8px",
+                                            border: "none",
+                                            cursor: "pointer",
+                                            background: activeFormat === t.format ? "#1a1a1a" : "#ececec",
+                                            color: activeFormat === t.format ? "#fff" : "#555",
+                                            transition: "all 0.15s ease",
+                                        }}
+                                    >
+                                        {FORMAT_LABEL[t.format] ?? t.format}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {/* Output content */}
+                            <FormatOutput format={activeFormat} state={trackStates[activeFormat]} />
+
+                            {/* Analytics */}
+                            {activeFormat === "video" && (
+                                <div style={{ marginTop: "28px" }}>
+                                    <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.08em", textTransform: "uppercase", color: "#aaa", marginBottom: "12px" }}>Analytics</div>
+                                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "12px" }}>
+                                        {[
+                                            ["Views",      videoState?.analytics?.views],
+                                            ["Watch time", videoState?.analytics?.watch_time],
+                                            ["CTR",        videoState?.analytics?.ctr],
+                                            ["Likes",      videoState?.analytics?.likes],
+                                        ].map(([label, value]) => (
+                                            <div key={label} style={{
+                                                padding: "18px 20px",
+                                                borderRadius: "12px",
+                                                background: "#fff",
+                                                border: "1px solid #ececec",
+                                            }}>
+                                                <div style={{ fontSize: "11.5px", fontWeight: "600", color: "#aaa", marginBottom: "8px" }}>{label}</div>
+                                                <div style={{ fontSize: "22px", fontWeight: "700", color: "#1a1a1a" }}>{value ?? "—"}</div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div style={{ fontSize: "12px", color: "#bbb" }}>
+                                        Analytics available once YouTube data syncs · Phase 7
+                                    </div>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
+            </div>
+        </Shell>
+    )
+}
+
+function simpleMarkdownToHtml(md) {
+    // Lightweight, good-enough conversion for the "Download HTML" action —
+    // not a full CommonMark parser, just headers/bold/italic/paragraphs,
+    // which is all BlogAgent's output actually uses.
+    const escaped = (md || "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    const withInline = escaped
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*(.+?)\*/g, "<em>$1</em>")
+    const lines = withInline.split("\n")
+    const html = []
+    let paragraph = []
+    const flush = () => {
+        if (paragraph.length) {
+            html.push(`<p>${paragraph.join(" ")}</p>`)
+            paragraph = []
+        }
+    }
+    for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed) { flush(); continue }
+        const h2 = trimmed.match(/^##\s+(.*)/)
+        const h1 = trimmed.match(/^#\s+(.*)/)
+        if (h2) { flush(); html.push(`<h2>${h2[1]}</h2>`); continue }
+        if (h1) { flush(); html.push(`<h1>${h1[1]}</h1>`); continue }
+        paragraph.push(trimmed)
+    }
+    flush()
+    return html.join("\n")
+}
+
+function BlogActions({ state }) {
+    const [copied, setCopied] = useState("")
+
+    const copy = async (text, label) => {
+        try {
+            await navigator.clipboard.writeText(text)
+            setCopied(label)
+            setTimeout(() => setCopied(""), 1800)
+        } catch (e) { console.error(e) }
+    }
+
+    const downloadHtml = () => {
+        const title = state.blog_content?.title || "blog-post"
+        const bodyHtml = simpleMarkdownToHtml(state.blog_content?.body)
+        const doc = `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>${title}</title></head><body>\n<h1>${title}</h1>\n${state.blog_content?.meta_description ? `<p><em>${state.blog_content.meta_description}</em></p>\n` : ""}${bodyHtml}\n</body></html>`
+        const blob = new Blob([doc], { type: "text/html" })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement("a")
+        a.href = url
+        a.download = `${(state.seo?.slug || "blog-post")}.html`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+    }
+
+    const publishedUrl = state.publish_data?.platforms?.wordpress
+
+    return (
+        <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
+            <button
+                onClick={() => copy(state.blog_content?.body || "", "markdown")}
+                style={{ padding: "7px 14px", fontSize: "12.5px", fontWeight: "600", color: "#1a1a1a", background: "#f3f3f3", border: "1px solid #e5e5e5", borderRadius: "999px", cursor: "pointer" }}
+            >
+                {copied === "markdown" ? "Copied!" : "Copy Markdown"}
+            </button>
+            <button
+                onClick={downloadHtml}
+                style={{ padding: "7px 14px", fontSize: "12.5px", fontWeight: "600", color: "#1a1a1a", background: "#f3f3f3", border: "1px solid #e5e5e5", borderRadius: "999px", cursor: "pointer" }}
+            >
+                Download HTML
+            </button>
+            {publishedUrl && (
+                <button
+                    onClick={() => copy(publishedUrl, "url")}
+                    style={{ padding: "7px 14px", fontSize: "12.5px", fontWeight: "600", color: "#1a1a1a", background: "#f3f3f3", border: "1px solid #e5e5e5", borderRadius: "999px", cursor: "pointer" }}
+                >
+                    {copied === "url" ? "Copied!" : "Copy URL"}
+                </button>
+            )}
+        </div>
+    )
+}
+
+function FormatOutput({ format, state }) {
+    if (!state) return (
+        <div style={{ color: "#ccc", fontSize: "13px" }}>No output available.</div>
+    )
+
+    if (format === "video") {
+        return (
+            <div style={{ background: "#fff", border: "1px solid #ececec", borderRadius: "14px", padding: "24px" }}>
+                {state.video_url ? (
+                    <video controls src={state.video_url} style={{ width: "100%", borderRadius: "10px", maxHeight: "420px", background: "#000" }} />
+                ) : (
+                    <div style={{ width: "100%", height: "260px", borderRadius: "10px", background: "#f0f0f0", display: "flex", alignItems: "center", justifyContent: "center", color: "#ccc", fontSize: "32px" }}>
+                        ▶
+                    </div>
+                )}
+                <div style={{ marginTop: "12px", fontSize: "13px", color: "#888" }}>
+                    {[state.topic, state.duration ? `${state.duration}s` : null, state.video_type?.replace(/_/g, " "), state.style?.replace(/_/g, " ")].filter(Boolean).join(" · ")}
+                </div>
+            </div>
+        )
+    }
+
+    if (format === "blog") {
+        return (
+            <div>
+                <BlogActions state={state} />
+                <div style={{ background: "#fff", border: "1px solid #ececec", borderRadius: "14px", padding: "32px", maxWidth: "720px" }}>
+                {state.cover_image_url && (
+                    <img src={state.cover_image_url} alt="" style={{ width: "100%", maxHeight: "320px", objectFit: "cover", borderRadius: "10px", marginBottom: "22px" }} />
+                )}
+                <div style={{ fontSize: "22px", fontWeight: "700", color: "#1a1a1a", marginBottom: state.blog_content?.meta_description ? "8px" : "16px", lineHeight: 1.3 }}>
+                    {state.blog_content?.title}
+                </div>
+                {state.blog_content?.meta_description && (
+                    <div style={{ fontSize: "14px", fontStyle: "italic", color: "#999", marginBottom: "20px" }}>
+                        {state.blog_content.meta_description}
+                    </div>
+                )}
+                <div style={{ fontSize: "15px", lineHeight: 1.85, color: "#444", whiteSpace: "pre-wrap" }}>
+                    {state.blog_content?.body}
+                </div>
+                {state.blog_content?.tags?.length > 0 && (
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "24px" }}>
+                        {state.blog_content.tags.map(tag => (
+                            <span key={tag} style={{ padding: "5px 12px", fontSize: "12px", fontWeight: "600", color: "#555", background: "#f3f3f3", borderRadius: "999px" }}>{tag}</span>
+                        ))}
+                    </div>
+                )}
+                {state.seo?.slug && (
+                    <div style={{ marginTop: "24px", padding: "16px 18px", background: "#fafafa", border: "1px solid #ececec", borderRadius: "10px" }}>
+                        <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.08em", textTransform: "uppercase", color: "#aaa", marginBottom: "8px" }}>SEO</div>
+                        <div style={{ fontSize: "13px", color: "#555", lineHeight: 1.9 }}>
+                            <div><strong style={{ color: "#1a1a1a" }}>Slug:</strong> /{state.seo.slug}</div>
+                            {state.seo.focus_keyword && <div><strong style={{ color: "#1a1a1a" }}>Focus keyword:</strong> {state.seo.focus_keyword}</div>}
+                            {state.seo.canonical_url && <div><strong style={{ color: "#1a1a1a" }}>URL:</strong> {state.seo.canonical_url}</div>}
+                        </div>
+                    </div>
+                )}
+                </div>
+            </div>
+        )
+    }
+
+    return <div style={{ color: "#ccc", fontSize: "13px" }}>Unsupported format.</div>
+}
+
+function SideLabel({ children }) {
+    return (
+        <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", textTransform: "uppercase", color: "#aaa", marginBottom: "10px" }}>
+            {children}
+        </div>
+    )
+}
+
+function Shell({ children }) {
+    return (
+        <div style={{ fontFamily: "system-ui, -apple-system, sans-serif", background: "#fff", minHeight: "100vh", color: "#1a1a1a" }}>
+            <Navbar />
+            <div style={{ height: "56px" }} />
+            {children}
+        </div>
+    )
+}

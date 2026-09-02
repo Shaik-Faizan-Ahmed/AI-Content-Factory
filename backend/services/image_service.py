@@ -8,7 +8,9 @@ class ImageService:
     @staticmethod
     def generate_image(
         prompt: str,
-        output_path
+        output_path,
+        width: int = 1920,
+        height: int = 1080,
     ):
 
         encoded_prompt = quote(
@@ -17,7 +19,7 @@ class ImageService:
 
         url = (
             "https://image.pollinations.ai/prompt/"
-            f"{encoded_prompt}"
+            f"{encoded_prompt}?width={width}&height={height}"
         )
 
         response = requests.get(

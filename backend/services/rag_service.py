@@ -8,8 +8,18 @@ _SEARCH_RESULTS = 5
 # How many of those results to actually scrape (scraping is slow — be selective)
 _SCRAPE_LIMIT = 3
 
-# Max chars per scraped document included in the context
-_DOC_MAX_CHARS = 2000
+# Minimum words a line needs to be kept when stripping boilerplate — nav
+# fragments, standalone numbers, and list bullets are usually 1-3 words.
+_MIN_LINE_WORDS = 4
+
+
+def _strip_boilerplate(text: str) -> str:
+    kept = []
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if len(stripped.split()) >= _MIN_LINE_WORDS:
+            kept.append(stripped)
+    return "\n".join(kept)
 
 
 class RAGService:
@@ -57,13 +67,15 @@ class RAGService:
             url  = result["url"]
             text = self.scraper.fetch(url)
             if text:
+                cleaned = _strip_boilerplate(text)
                 docs.append({
-                    "title":   result["title"],
-                    "url":     url,
-                    "content": text[:_DOC_MAX_CHARS],
+                    "title":     result["title"],
+                    "url":       url,
+                    "content":   cleaned,
+                    "authority": result.get("authority", "LOW AUTHORITY"),
                 })
                 scraped += 1
-                print(f"[RAGService] Scraped: {url} ({len(text)} chars)")
+                print(f"[RAGService] Scraped: {url} ({len(cleaned)} chars after boilerplate strip, was {len(text)})")
             else:
                 print(f"[RAGService] Skipped (empty): {url}")
 
@@ -79,17 +91,22 @@ class RAGService:
             context = "\n\n---\n\n".join(snippet_blocks)
             return context, sources
 
-        # Build grounded context string
+        # Build grounded context string, with an explicit authority label per
+        # source so the LLM knows which documents to trust more.
         blocks = []
         for doc in docs:
             blocks.append(
-                f"### {doc['title']}\nURL: {doc['url']}\n\n{doc['content']}"
+                f"### {doc['title']} [{doc['authority']}]\nURL: {doc['url']}\n\n{doc['content']}"
             )
 
         context = (
-            "The following documents were retrieved from the web. "
-            "Use them as your primary source of truth. "
-            "Do not fabricate facts not present in these documents.\n\n"
+            "The following documents were retrieved from the web, each labeled "
+            "with a source authority level (HIGH AUTHORITY / MEDIUM AUTHORITY / "
+            "LOW AUTHORITY). Prefer HIGH AUTHORITY sources when documents "
+            "disagree. Use these documents as your primary source of truth. "
+            "If a fact is not explicitly stated in the documents above, say you "
+            "don't know rather than guessing or filling the gap from general "
+            "knowledge.\n\n"
             + "\n\n---\n\n".join(blocks)
         )
 

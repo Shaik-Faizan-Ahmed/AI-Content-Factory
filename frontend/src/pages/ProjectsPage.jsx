@@ -39,9 +39,9 @@ export default function ProjectsPage() {
         if (!matchSearch) return false
         if (filter === "All") return true
         if (filter === "Queued") return p.status === "queued"
-        if (filter === "Completed") return p.status === "completed"
+        if (filter === "Completed") return p.status === "completed" || p.status === "published"
         if (filter === "Failed") return p.status === "failed"
-        if (filter === "Generating") return !["queued", "completed", "failed"].includes(p.status)
+        if (filter === "Generating") return !["queued", "completed", "published", "failed"].includes(p.status)
         return true
     })
 

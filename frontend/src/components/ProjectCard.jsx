@@ -3,6 +3,7 @@ import { useState } from "react"
 const STATUS_COLOR = {
     queued:                "#999",
     researching:           "#3b82f6",
+    building_content_graph:"#3b82f6",
     writing_script:        "#3b82f6",
     planning_scenes:       "#3b82f6",
     generating_images:     "#8b5cf6",
@@ -14,12 +15,14 @@ const STATUS_COLOR = {
     awaiting_review:       "#f59e0b",
     awaiting_publish:      "#22c55e",
     completed:             "#22c55e",
+    published:             "#22c55e",
     failed:                "#ef4444",
 }
 
 const STATUS_LABEL = {
     queued:                "Queued",
     researching:           "Researching",
+    building_content_graph:"Building Content Graph",
     writing_script:        "Writing Script",
     planning_scenes:       "Planning Scenes",
     generating_images:     "Generating Images",
@@ -31,6 +34,7 @@ const STATUS_LABEL = {
     awaiting_review:       "Awaiting Review",
     awaiting_publish:      "Ready to Publish",
     completed:             "Completed",
+    published:             "Published",
     failed:                "Failed",
 }
 
@@ -74,6 +78,7 @@ function ProjectCard({ project, onClick, onDelete }) {
         && project.progress > 0
         && project.progress < 100
         && project.status !== "completed"
+        && project.status !== "published"
         && project.status !== "failed"
 
     const openConfirm = (e) => {

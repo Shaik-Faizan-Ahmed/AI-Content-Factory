@@ -2,11 +2,16 @@ from dataclasses import asdict
 
 from config.celery_app import celery_app
 from models.project_state import ProjectState
+from models.blog_track_state import BlogTrackState
+from workflows.project_workflow import ProjectWorkflow
 from workflows.content_workflow import ContentWorkflow
+from workflows.blog_workflow import BlogWorkflow
 from services.project_full_state_service import ProjectFullStateService
+from services.blog_full_state_service import BlogFullStateService
 from services.continue_flag_service import ContinueFlagService
 
 VALID_STATE_FIELDS = set(ProjectState.__dataclass_fields__.keys())
+VALID_BLOG_FIELDS = set(BlogTrackState.__dataclass_fields__.keys())
 
 
 def _state_from_dict(data: dict) -> ProjectState:
@@ -14,8 +19,45 @@ def _state_from_dict(data: dict) -> ProjectState:
     return ProjectState(**filtered)
 
 
+def _blog_state_from_dict(data: dict) -> BlogTrackState:
+    filtered = {k: v for k, v in data.items() if k in VALID_BLOG_FIELDS}
+    return BlogTrackState(**filtered)
+
+
+@celery_app.task(name="pipeline.run_project", bind=True, max_retries=0)
+def run_project_task(self, state_dict: dict, formats: list):
+    """
+    Entry point for a newly created project. Runs the shared research + CIG
+    stage once, then fans out into one task per requested format track.
+    """
+    state = _state_from_dict(state_dict)
+    workflow = ProjectWorkflow()
+    result_state = workflow.run(state, formats)
+    return asdict(result_state)
+
+
+@celery_app.task(name="pipeline.run_video_track", bind=True, max_retries=0)
+def run_video_track_task(self, state_dict: dict):
+    state = _state_from_dict(state_dict)
+    workflow = ContentWorkflow()
+    result_state = workflow.run(state)
+    return asdict(result_state)
+
+
+@celery_app.task(name="pipeline.run_blog_track", bind=True, max_retries=0)
+def run_blog_track_task(self, state_dict: dict):
+    state = _blog_state_from_dict(state_dict)
+    workflow = BlogWorkflow()
+    result_state = workflow.run(state)
+    return asdict(result_state)
+
+
 @celery_app.task(name="pipeline.run", bind=True, max_retries=0)
 def run_pipeline_task(self, state_dict: dict):
+    """
+    Deprecated single-format entry point, kept only so nothing importing it
+    directly breaks. New project creation goes through run_project_task.
+    """
     state = _state_from_dict(state_dict)
     workflow = ContentWorkflow()
     result_state = workflow.run(state)
@@ -30,6 +72,21 @@ def regenerate_stage_task(self, state_dict: dict, stage: str):
         state = workflow.run_single_stage(state, stage)
         ProjectFullStateService.save(state)
         ContinueFlagService.set_flag(state.project_id, stage)
+        return {"status": "ok", "stage": stage}
+    except Exception as e:
+        return {"status": "error", "stage": stage, "message": str(e)}
+
+
+@celery_app.task(name="pipeline.regenerate_blog_stage", bind=True, max_retries=0)
+def regenerate_blog_stage_task(self, state_dict: dict, stage: str):
+    state = _blog_state_from_dict(state_dict)
+    workflow = BlogWorkflow()
+    try:
+        # Run from the failed stage through to the end of the pipeline.
+        # run_single_stage + set_flag is wrong here because the workflow
+        # thread already exited on failure — there is nobody waiting on
+        # that flag. run_from_stage restarts the pipeline from this point.
+        state = workflow.run_from_stage(state, stage)
         return {"status": "ok", "stage": stage}
     except Exception as e:
         return {"status": "error", "stage": stage, "message": str(e)}

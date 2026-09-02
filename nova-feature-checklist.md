@@ -5,198 +5,273 @@ Status legend: `[x]` done · `[~]` partially done / needs fixing · `[ ]` not st
 ---
 
 ## 1. Core Pipeline
-- [x] Multi-agent orchestration pipeline (Research → Script → Scene Planning → Image Generation → Voice Synthesis → Subtitle Generation → Video Assembly → Thumbnail Generation → SEO → Publishing) — functional end-to-end
+- [x] Multi-agent orchestration pipeline (Research → CIG → Script → Scene Planning → Image Generation → Voice Synthesis → Subtitle Generation → Video Assembly → Thumbnail Generation → SEO → Publishing)
 - [x] Stateful pipeline execution with per-stage persistence
 - [x] Autopilot mode
 - [x] Human-in-the-Loop Review mode
-- [x] Stage-level retry and regeneration without restarting the full pipeline — `_run_stage` wrapper in `content_workflow.py` catches per-stage exceptions, marks `stage_failed` via `ProjectStatusService.mark_stage_failed` (progress preserved), and blocks on the existing continue-flag/regenerate mechanism until the user fixes it, then resumes via `ProjectFullStateService.load_as_state`
-- [x] Graceful degradation — per-stage try/except now isolates failures to a single stage instead of hard-failing the whole project; `last_error` is captured on `ProjectState` and persisted to `state.json` for the frontend to display. (Note: underlying Ollama JSON reliability for Scene Planning is still a separate open item — see Immediate blockers)
-- [~] Per-stage audit log (prompt, model, raw output, latency, fallback triggered) — `last_error` gives per-stage failure visibility; full structured audit log (every call, not just failures) still not started
+- [x] Stage-level retry and regeneration without restarting the full pipeline
+- [x] Graceful degradation — per-stage `_run_stage` wrapper isolates failures, captures `last_error`, blocks on continue-flag until user resolves
+- [~] Per-stage audit log — `last_error` gives failure visibility; full structured audit log (every call, not just failures) not started
+
+---
 
 ## 2. AI Model Layer
-- [x] Cloud AI routing (Google Gemini)
+- [x] Cloud AI routing (Google Gemini 2.0 Flash)
 - [x] Local AI routing (Ollama — Llama 3.2)
-- [~] Heterogeneous model routing — exists but ad hoc, not a formal router class (formal router class deferred; not done in this pass)
-- [~] Automatic fallback chain: Gemini → Ollama → error — present but Ollama output isn't validated/repaired yet
+- [x] Heterogeneous model routing via `AIService` — routes Gemini → Ollama based on `ai_model` field
+- [x] Automatic fallback chain: Gemini fails → Ollama fallback → error with clear message
 - [ ] Per-stage model selection (not just global toggle)
 - [ ] Prompt versioning
 - [ ] Prompt A/B testing
 - [ ] Quality scoring before showing output to user
 - [ ] Automatic prompt improvement from regeneration signals
 
+---
+
 ## 3. RAG and Research Intelligence
-- [~] Retrieval Augmented Generation (real web document retrieval into research prompt) — retrieval/scraping mechanically works and is live-tested, but a fact-check of the first real test caught the LLM fabricating a fact not present in (and contradicted by) the actual scraped source; see "Known issues" below. Not safe to call fully reliable yet.
-- [x] Source citation tracking — `state.sources` (was silently failing to persist to `state.json` until just now — see "Known issues"); rendered as a Sources card in the frontend
+- [x] Retrieval Augmented Generation — SerpAPI search → scrape → grounded prompt; source-quality and truncation fixes applied (see Known Issues — fix landed, not yet re-verified live)
+- [x] Source citation tracking — `state.sources` persisted to `state.json`, rendered as Sources card in frontend
 - [ ] Competitor content analysis
 - [ ] Trend detection / topic suggestions
 - [ ] Semantic deduplication (vector similarity on past projects)
-- [~] Knowledge grounding (byproduct of RAG above) — **correction to an earlier entry in this file**: a fact-check of the first live test found the generated script stated a launch year that is factually wrong and does not appear anywhere in the actual scraped source (which repeatedly states a different date). The mechanism runs end-to-end, but grounding accuracy is not yet verified/trustworthy — see "Known issues" below.
+- [x] Knowledge grounding — authority-labeled context + boilerplate stripping now in place (see Known Issues)
 
-## 4. Content Formats
-- [x] Video (core pipeline)
-- [ ] Blog Post
+---
+
+## 4. Content Intent Graph
+- [x] `ContentIntentGraphService` — builds structured CIG from research: topic, summary, hook, key_points (5-10 with source_url + importance), structure (narrative beats), tone, audience, keywords
+- [x] `CIGAgent` — stage between Research and Script; saves to `state.content_intent_graph`
+- [x] `ScriptAgent` — consumes CIG key_points + structure instead of raw research prose
+- [x] `SEOService` — consumes CIG keywords + audience instead of raw research
+- [x] CIG rendered as a dedicated stage panel in `ProjectWorkspacePage` (hook, key points with importance badges, narrative structure, tone, audience, keywords)
+- [ ] Cross-format derivation (video → blog, transcript → social posts, newsletter → script)
+- [ ] Repurposing engine
+- [ ] Content series planning (multi-episode continuity)
+
+---
+
+## 5. Content Formats
+- [x] Video (full pipeline — Research → CIG → Script → Scenes → Images → Voice → Subtitles → Video → Thumbnails → SEO → Publish)
+- [x] Blog Post — full pipeline: `blog_content` → `blog_seo` (slug, focus keyword, OG tags, schema markup — deterministic, no extra AI call) → `blog_images` (cover image via same SerpAPI/AI fallback chain as video) → `blog_publishing` (WordPress: media upload, tag resolution, post creation). Independent `blog_state.json` per project, review-mode `awaiting_publish` checkpoint mirrors video's.
 - [ ] Social Media Posts (Twitter/X, LinkedIn, Instagram captions)
 - [ ] Newsletter
-- [ ] Podcast (audio-only)
+- [ ] Podcast (audio-only pipeline)
 - [ ] Presentation / Slide Deck
 - [ ] Infographic
 - [ ] Email Campaign
 - [ ] Landing Page
 
-## 5. Content Intent Graph
-- [ ] Format-agnostic intermediate content representation
-- [ ] Output format compilers consuming the same graph
-- [ ] Cross-format derivation
-- [ ] Repurposing engine (video→blog, transcript→social, newsletter→script)
-- [ ] Content series planning (multi-episode continuity)
+---
 
-## 6. Visual and Media Generation
+## 6. Multi-Format Project Architecture
+- [x] `FormatTrack` DB model — independent pipeline state per format per project
+- [x] `ProjectWorkflow` — shared Research + CIG stage, then fans out to per-format Celery tasks in parallel
+- [x] `FormatTrackService` — DB CRUD for tracks (create, update, get_all, mark_completed/failed)
+- [x] `POST /projects` accepts `formats: List[str]`
+- [x] `GET /projects/:id/tracks` — returns all format tracks
+- [x] `GET /projects/:id/tracks/:format/state` — per-track state
+- [x] `POST /projects/:id/tracks/:format/continue` — per-track stage continuation
+- [x] `POST /projects/:id/tracks/:format/regenerate` — per-track stage regeneration
+- [ ] `POST /projects/:id/add-format` — add new format to existing project (reuses existing research/CIG, skips shared stages)
+- [ ] Shared-stage regeneration (re-run research/CIG and propagate to all tracks)
+
+---
+
+## 7. Visual and Media Generation
 - [x] AI image generation per scene
-- [x] SerpAPI real image search alternative
-- [ ] Visual style selection (Documentary, Cinematic, Pixar, Anime, Motion Graphics, etc.)
-- [ ] Aspect ratio support (16:9, 9:16, 1:1, 4:5) enforced at generation + assembly
+- [x] SerpAPI real image search as alternative
+- [~] Visual style selection — style param passed and used in image prompt; actual image model doesn't guarantee the style. Frontend now has a full style picker (`/generate/video`, 8 styles with preview thumbnails)
+- [~] Aspect ratio — frontend `/generate/video` has a working picker (16:9, 9:16, 1:1, 4:5) that saves to `ProjectConfigContext`, but `GenerateProjectPage`'s `createProject` payload does not include it and `CreateProjectRequest` backend schema has no `aspect_ratio` field — the selection is collected but silently dropped before reaching the pipeline
 - [x] Voice synthesis (Piper TTS)
-- [ ] Multiple voice profiles (Male, Female, Narrator, Energetic, Corporate, Funny)
+- [x] Multiple voice profiles (Male, Female, Narrator, Energetic, Corporate, Funny) — picker + live preview playback built in `/generate/video`; "Custom Voice Clone" shown but disabled ("Future")
 - [ ] Multi-language voice synthesis
 - [x] Subtitle generation (.srt)
-- [ ] Subtitle on/off toggle
+- [x] Subtitle on/off toggle
 - [ ] Subtitle burn-in to video
-- [ ] Thumbnail generation — 3 variants in Review mode, 1 in Autopilot
+- [~] Thumbnail generation — exists but not generating 3 variants in Review vs 1 in Autopilot consistently
 - [x] Video assembly via FFmpeg
 
-## 7. Multi-Language and Localization
-- [~] Script generation in selected language — language param exists, not fully exercised
-- [ ] SEO metadata in matching language
+---
+
+## 8. Multi-Language and Localization
+- [~] Script generation in selected language — language param passed to ScriptAgent and SEOService
+- [ ] SEO metadata in matching language (SEOService has the field, not enforced)
 - [ ] Subtitles in matching language
 - [ ] Auto-localization (derive other languages without full regeneration)
 - [ ] Second voiceover track in second language
 
-## 8. Brand and Personalization
+---
+
+## 9. Brand and Personalization
 - [ ] Brand Profile (tone, audience, taboo topics, example content)
 - [ ] Brand Profile injected into every agent prompt
 - [ ] Audience persona targeting
 - [ ] Tone/sentiment consistency checking + auto-regenerate
 - [ ] Hook Agent (first 15 seconds optimization)
-- [ ] CTA Agent (end-of-video optimization)
-- [ ] Content Intelligence Layer (personalizes defaults over time)
+- [ ] CTA Agent (end-of-video call to action optimization)
+- [ ] Content Intelligence Layer (personalizes defaults over time from performance data)
+- [ ] Blog-specific settings (Tone, Length, Format/listicle-vs-article, Include images toggle) — proposed in planning, never wired into `BlogCompilerService` or any frontend settings page. Currently blog generation only takes topic/CIG/research/ai_model/language — no user-facing controls beyond that.
 
-## 9. Publishing and Platform Integrations
+---
+
+## 10. Publishing and Platform Integrations
 - [x] YouTube publishing (YouTube Data API v3 — upload, thumbnail, title, description, tags, category)
 - [x] YouTube OAuth 2.0 connect/disconnect with token refresh
+- [x] Republish completed projects without regenerating (`POST /projects/:id/republish` for video, `POST /projects/:id/tracks/:format/republish` for blog)
+- [x] Skip publishing option (marks project complete without posting)
+- [x] WordPress publishing (blog) — Application Password auth (Settings UI), media upload for featured image, tag name→ID resolution, post creation via REST API. **Not yet tested against a real WordPress site** — built from API docs/patterns only, first live run may surface issues (auth header format, unusual permalink settings, etc.)
 - [ ] Instagram publishing (container → publish flow)
 - [ ] TikTok publishing
 - [ ] Facebook Page publishing
 - [ ] LinkedIn publishing
 - [ ] Twitter/X publishing
-- [ ] WordPress/Medium publishing (blog)
+- [ ] Medium publishing (blog) — API deprecated/requires partner approval, deprioritized per earlier decision
 - [ ] Mailchimp/ConvertKit publishing (newsletter)
-- [ ] Schedule publishing (date/time per platform)
-- [ ] Republish completed projects without regenerating
+- [ ] Schedule publishing (date/time per platform) — "Schedule" button exists in workspace UI but is disabled/decorative ("coming soon"), no backend
 - [ ] Multi-platform simultaneous publish
 
-## 10. Performance and Analytics
+---
+
+## 11. Performance and Analytics
 - [ ] Post-publish metrics retrieval (YouTube API — views, watch time, CTR, likes, comments)
 - [ ] Performance dashboard per project/format
-- [ ] Closed-loop feedback (underperforming styles flagged)
+- [ ] Closed-loop feedback (underperforming styles flagged, fed into next generation)
 - [ ] Content Intelligence Layer conditioned on performance history
-- [ ] Cross-project analytics (best topics/styles/formats)
+- [ ] Cross-project analytics (best topics/styles/formats per user)
 
-## 11. Content Calendar and Scheduling
+---
+
+## 12. Content Calendar and Scheduling
 - [ ] Weekly/monthly calendar view
 - [ ] Queue projects for scheduled publishing
 - [ ] Overdue/upcoming post tracking
 - [ ] Cron-safe retry-on-failure for scheduled publishes
 
-## 12. Architecture and Engineering
+---
+
+## 13. Architecture and Engineering
+- [x] Celery + Redis task queue (replacing threading) — `config/celery_app.py`, `tasks/pipeline_tasks.py` (`run_project_task`, `run_video_track_task`, `run_blog_track_task`, `regenerate_stage_task`, `regenerate_blog_stage_task`)
+- [x] SSE for real-time pipeline status — `GET /projects/:id/events` streams updates; frontend uses `EventSource` via `subscribeToProjectEvents()`
+- [x] Per-track SSE — `GET /projects/:id/tracks/:format/events`; frontend uses `subscribeToTrackEvents()`
 - [ ] Plugin-style agent registry (new formats via config, not code)
-- [ ] Event-driven pipeline (parallel independent stages)
-- [x] Celery + Redis task queue (replacing current threading model) — `config/celery_app.py`, `tasks/pipeline_tasks.py` (`run_pipeline_task`, `regenerate_stage_task`); `WorkflowRunnerService` and the `/regenerate` route now dispatch Celery tasks instead of spawning `threading.Thread`s
-- [x] SSE for real-time pipeline status (replacing polling) — `GET /projects/{id}/events` streams status/progress/full-state updates; frontend polling loop in `ProjectWorkspacePage.jsx` replaced with `EventSource` via `subscribeToProjectEvents()`
-- [ ] Multi-tenancy with per-user resource isolation
+- [ ] Event-driven pipeline (parallel independent stages within a track)
+- [ ] Multi-tenancy with per-user resource isolation and queue management
 - [ ] Worker pool for concurrent pipeline execution across users
 - [ ] AI-generated content watermarking/disclosure metadata
 
-## 13. Platform and User Management
+---
+
+## 14. Platform and User Management
 - [x] JWT-based authentication with bcrypt password hashing
-- [x] Per-user data isolation across projects/assets
+- [x] Per-user data isolation across projects and assets
 - [x] Multi-user support with separate project libraries
-- [ ] Settings page (connected platforms, Brand Profile, default preferences)
-- [ ] Team/collaboration (share, comment, approve/reject collaboratively)
+- [x] MySQL database (users, projects, platform_connections, format_tracks tables)
+- [~] Settings page — connected platforms (YouTube connect/disconnect works; WordPress connect/disconnect works via Application Password — Site URL/Username/App Password form with live test-on-connect); Brand Profile, default preferences not started
+- [ ] Team/collaboration (share, comment, approve/reject)
 - [ ] Public preset/template marketplace
 - [ ] Role-based access (creator, reviewer, admin)
 
-## 14. Developer and Academic Features
-- [ ] Structured audit trail (full metadata per agent call)
-- [ ] Explainability layer (show model/prompt/sources used)
-- [ ] Content authenticity metadata embedded in media
-- [ ] Full REST API for third-party integration
+---
+
+## 15. Frontend Pages and Routes
+- [x] Landing Page (`/`) — hero video, scroll sections, feature cards
+- [x] Login Page (`/login`) — JWT auth, two-panel layout with hero video
+- [x] Signup Page (`/signup`)
+- [x] Dashboard (`/dashboard`) — hero, quick start cards, recent projects
+- [x] Projects Library (`/projects`) — search, filter, project cards with thumbnails
+- [x] Generate Page (`/generate`) — multi-format picker, shared settings, format checkboxes, live preview card. State lifted into `ProjectConfigContext` (shared across `/generate` and `/generate/video` so settings survive navigating back and forth)
+- [x] Generate → Video Settings (`/generate/video`) — dedicated format-settings page: script mode (auto/custom), duration slider, image source (AI/real), visual style picker (8 styles with preview thumbnails), voice picker with live preview playback (`/voice/preview/:voice`), subtitles toggle, aspect ratio picker, live mock preview panel
+- [~] Generate → Blog Settings — no dedicated page; "Configure" button intentionally not shown for Blog since `BlogCompilerService.build()` has no tone/length/format/image params to configure yet (see section 5 gap below) — avoids a dead link to a non-existent `/generate/blog` route
+- [x] Project Workspace (`/projects/:id/workspace`) — multi-track sidebar, live per-stage detail (video + blog stage lists), Moment 1/2/3 states, publish panel (YouTube + WordPress), correctly unblocks paused review-mode pipelines via `continueProject`/`continueTrack`
+- [x] Project Details (`/projects/:id`) — white theme, format output viewer (video player / blog article with cover image, tags, SEO panel), merged real publish-data across tracks, re-publish (video + blog), download all, blog Copy Markdown / Download HTML / Copy URL
+- [x] Settings Page (`/settings`) — YouTube OAuth connect/disconnect, WordPress Application Password connect/disconnect
 
 ---
 
-## Architecture decisions
+## 16. Developer and Academic Features
+- [ ] Structured audit trail (full metadata per agent call — prompt, model, latency, raw output, fallback triggered)
+- [ ] Explainability layer (show model/prompt/sources used per stage in UI)
+- [ ] Content authenticity metadata embedded in generated media
+- [ ] Full REST API documentation for third-party integration
 
-### Project = multi-format container (decided, not yet implemented)
-Decided: a "project" is a container (topic/campaign) that can hold multiple **format-tracks** (video, blog, social, etc.), each with its own pipeline/stages/status/publish flow — not a 1:1 project-per-format model. E.g. one "Cold Showers" project can have a video track (published) and a blog track (in review) simultaneously, sharing the same research/sources.
+---
 
-Why: categories 5 (repurposing engine, content series planning), 9 (multi-platform/multi-format publishing), and 11 (calendar spanning formats) only make sense under this model — under one-format-per-project, "repurpose as blog" would mean creating a disconnected duplicate project, which defeats the point of the Content Intent Graph.
+## Phase Progress
 
-Consequences flagged, not yet resolved: needs a `format_tracks` concept in the data model (not just `projects`), routing changes (`/projects/:id` overview + `/projects/:id/:format` per track), a dashboard that shows multi-format status per project instead of one icon, and a project page with a track-switcher UI instead of one linear workspace. None of this is built yet — current frontend (`ProjectWorkspacePage.jsx`, `GenerateProjectPage.jsx`) still assumes one-format-per-project throughout.
+| Phase | What | Status |
+|-------|------|--------|
+| 1 | Orchestration hardening (`_run_stage`, `last_error`, `load_as_state`) | ✅ Complete |
+| 2 | Celery + Redis + SSE | ✅ Complete |
+| 3 | RAG (web retrieval + citations) | ✅ Complete (accuracy fix landed, not yet live-verified — see Known Issues) |
+| 4 | Content Intent Graph + Blog compiler + Multi-format architecture | ✅ Complete |
+| 5 | Remaining formats (Social, Newsletter, Podcast, Presentation) + multi-language | ⬜ Not started |
+| 6 | Brand Profile, persona targeting, remaining publishers (Instagram, LinkedIn, etc.) | ⬜ Not started |
+| 7 | Analytics, feedback loop, content calendar | ⬜ Not started |
+| 8 | Settings polish, audit/explainability, REST API docs, academic writeup | ⬜ Not started |
 
-Frontend design approach agreed for building toward this: shared shell (SSE wiring, continue/regenerate mechanics, progress tracking) + format-specific stage components per track, rather than either a fully generic data-driven renderer (over-engineering with only 1-2 formats as evidence) or fully duplicated per-format pages (accumulates debt). Full frontend design work not started yet — in progress as of this note.
+---
 
-## Phase progress (against the 8-phase roadmap)
-- **Phase 1 — Orchestration hardening: COMPLETE (verified on disk).**
-  - `models/project_state.py` — added `last_error: Optional[dict]` field
-  - `services/project_status_service.py` — added `mark_stage_failed()` (preserves progress, sets status=`stage_failed`)
-  - `services/project_full_state_service.py` — added `load_as_state()` (rebuilds `ProjectState` from `state.json`, filters unknown keys); `save()` now persists `last_error`
-  - `workflows/content_workflow.py` — replaced blanket try/except with per-stage `_run_stage()` wrapper: catches failure → marks stage failed → blocks on existing continue-flag/regenerate mechanism → reloads state → resumes, without hard-failing the whole project
-  - `api/routes/project_routes.py` regenerate whitelist confirmed consistent with `_run_stage` call sites (research, script, scene_planning, image_generation, voice_generation, video_review, thumbnail_generation, seo_generation); `subtitle_generation` and `publishing` intentionally excluded (handled separately)
-  - Not done in this pass (deferred to later in Phase 1/2 per roadmap): formal model router class, structured output validation across all stages, full structured per-call audit log
-  - All 4 files passed a syntax compile check
-- **Phase 2 — Celery + Redis + SSE: COMPLETE (verified on disk, syntax-checked).**
-  - `config/celery_app.py` — new Celery app, Redis broker (`/0`) + result backend (`/1`), both overridable via `CELERY_BROKER_URL`/`CELERY_RESULT_BACKEND` env vars
-  - `tasks/pipeline_tasks.py` — `run_pipeline_task` (full pipeline, replaces the old `threading.Thread` in `WorkflowRunnerService`) and `regenerate_stage_task` (single-stage regen, replaces the old `_run_regenerate` thread in `project_routes.py`)
-  - `workflows/content_workflow.py` — added `run_single_stage()` so both the regenerate task and (previously) the routes layer share one stage→agent mapping instead of duplicating an if/elif chain
-  - `services/workflow_runner_service.py` — now calls `run_pipeline_task.delay(...)` instead of spawning a thread
-  - `api/routes/project_routes.py` — `/regenerate` dispatches `regenerate_stage_task.delay(...)`; new `GET /projects/{id}/events` SSE endpoint streaming status/progress/full state
-  - `api/dependencies.py` — new `get_current_user_sse` (JWT via `?token=` query param, since browser `EventSource` can't set an `Authorization` header)
-  - `services/continue_flag_service.py` — **no changes needed**, already disk-based (touch/check/unlink under `storage/projects/{id}/`), so it works across the separate Celery worker process as-is
-  - Frontend: `projectService.js` gained `subscribeToProjectEvents()`; `ProjectWorkspacePage.jsx`'s `setInterval`-based polling (`pollRef`/`schedulePoll`/`pollInterval`) replaced with an `EventSource` subscription, relying on the browser's native auto-reconnect on transient errors
-  - New `backend/requirements.txt` (didn't exist before — best-effort reconstruction from actual imports, not exhaustively verified against the venv) and `docs/celery-redis-setup.md` (Windows Redis install options, why `--pool=solo` is required, process start order, why the API and worker must share a working directory)
-  - Not done in this pass: `task_acks_late`/idempotent retry handling (deliberately skipped — regenerating a stage isn't idempotent, e.g. re-publishing to YouTube), multi-tenancy/worker-pool-per-user (that's category 12's separate unchecked items)
-- **Phase 3 — RAG (real web retrieval + citations): COMPLETE and LIVE-TESTED end-to-end.**
-  - `services/web_search_service.py` — originally built against Google Custom Search JSON API, but that required Google Cloud project setup (API enablement + billing) that hit a `PERMISSION_DENIED` wall we couldn't resolve quickly. **Swapped to SerpAPI's `engine=google` web-search endpoint instead** (same account already used for real image search) — reads `SERPAPI_RAG_KEY` first, falls back to the existing `SERPAPI_KEY` if that's not set, so it works immediately without requiring a second paid key. Returns the same `{title, url, snippet}` shape, so nothing downstream changed.
-  - `services/web_scraper_service.py` — stdlib-only (`urllib` + `html.parser`) page fetcher and text extractor; strips scripts/styles/nav/footer tags; truncates to 6000 chars per page; no new pip dependencies
-  - `services/rag_service.py` — orchestrates search → scrape → chunk → grounded context string; scrapes top 3 of 5 results; falls back to snippets-only if scraping fails; falls back to empty context if search unavailable (pipeline still runs)
-  - `models/project_state.py` — added `sources: list` field (`[{title, url, snippet}]`)
-  - `agents/research_agent.py` — fully rewritten: RAG retrieval first, grounded prompt when docs available, graceful degradation prompt when not; sources saved to `state.sources`
-  - `agents/script_agent.py` — research prompt label updated to "use this as your factual source of truth"
-  - Frontend `ProjectWorkspacePage.jsx` — Research panel now shows a Sources card below the research text with clickable citation links (title + snippet + URL), only when sources exist
-  - `.env` — added `SERPAPI_RAG_KEY=` (blank by default, optional); `GOOGLE_SEARCH_API_KEY`/`GOOGLE_SEARCH_CX` left in place but no longer used by this service (kept in case Google Cloud access gets sorted out later and someone wants to switch back)
-  - **Live-tested successfully (mechanism)**: Celery worker logs confirmed `[WebSearchService] '<topic>' → 5 results` → `[RAGService] Scraped: ...` → `[RAGService] Context built: 2454 chars from 2 documents`. **However**, a subsequent fact-check found the generated script contained a fabricated fact contradicted by the actual scraped source — correcting the over-confident claim originally written here. See "Known issues" below for the full writeup and root-cause hypothesis.
-  - Real gotcha hit and fixed during testing: a force-killed Celery task from an earlier Ctrl+C left an **unacknowledged message stuck in Redis**, which got redelivered and silently re-ran on every worker restart (looked like "stuck on the old topic"). Fixed with `redis-cli -n 0 flushdb` to clear the broker queue. Worth remembering if a stale/repeated task ever reappears after a hard worker kill.
-- **Phase 4 — Content Intent Graph + blog compiler:** not started
-- **Phase 5 — Remaining formats + multi-language:** not started
-- **Phase 6 — Brand Profile, persona targeting, remaining publishers:** not started
-- **Phase 7 — Analytics, feedback loop, content calendar:** not started
-- **Phase 8 — Settings/collaboration polish, audit/explainability writeup, REST API docs:** not started
+## Known Issues
 
-## Known issues
+### RAG fact-check failure (Phase 3 — fixed, not yet live-verified)
+Live test on "Cockroach Janatha Party" produced a script claiming "launched in 2023" — factually wrong (founded May 2026). Two compounding problems:
+1. Wrong source picked — SerpAPI returned an unofficial fan/commentary site instead of the real official site
+2. `_DOC_MAX_CHARS = 2000` truncation cut the actual founding date out of the scraped text before the LLM saw it, causing confabulation
 
-### RAG fact-check failure (found post-Phase-3, not yet fixed)
-A live test on topic "Cockroach Janatha Party" produced a research report and script both stating the party was "launched in 2023." A fact-check (real web search + directly fetching the actual scraped page) found this is **wrong** — the party was founded 16 May 2026, confirmed by Wikipedia, the official movement site, and multiple independent news-adjacent sources. The scraped page itself (`thecockroachjantaparty.org.in`) states "founded in May 2026" repeatedly and never mentions 2023 anywhere.
+**Fix applied:**
+- (a) `web_search_service.py` scores/sorts results by domain trust (wikipedia.org, .gov, .edu, major news > commentary/fan/forum sites, which are filtered out entirely)
+- (b) `rag_service.py` — removed the `_DOC_MAX_CHARS = 2000` truncation (full scraped text now flows through, capped only by the scraper's own 6000-char limit); added `_strip_boilerplate()` to drop sub-4-word noise lines instead of cutting by raw character count
+- (c) Each source's authority label (`HIGH`/`MEDIUM`/`LOW AUTHORITY`) is now stamped into the context block the LLM sees, with an explicit "prefer high authority, say you don't know rather than guess" instruction
 
-Two distinct, compounding problems identified:
-1. **Wrong source picked.** The scraped page explicitly self-identifies as an unofficial fan/satire commentary site ("not affiliated with the movement"), not the real official site (`cockroachjantaparty.org`, a different domain). SerpAPI's top 5 results included several copycat/SEO-boosted domains; the scraper grabbed one of the unofficial ones.
-2. **LLM fabricated a fact even the (wrong) source didn't contain.** Root-cause hypothesis, not yet confirmed by re-running with instrumentation: `rag_service.py`'s `_DOC_MAX_CHARS = 2000` truncates each scraped document to the first 2000 characters in DOM order. That page's HTML has a large block of member/supporter name-cards appearing before the actual "founded in May 2026" text, so the truncation likely cut the real date out of what the LLM ever saw — leaving it to confabulate a plausible-sounding but fabricated one, and to mischaracterize ordinary supporter-wall names as "founding members."
+**Not yet done:** no live re-run against real `SERPAPI_RAG_KEY` to confirm the "Cockroach Janatha Party" case (or similar) now resolves correctly — code-level fix only, unverified against a live API call.
 
-**Not fixed yet** (user chose to note and move on rather than fix immediately). Two independent angles worth addressing whenever this is picked up: (a) prefer canonical/official sources over unaffiliated commentary sites during retrieval, (b) stop truncating scraped text by raw DOM-order character count — strip repetitive boilerplate first, or summarize before truncating, so truncation doesn't silently discard the actual facts.
+### `sources` field persistence (Phase 3 — fixed)
+`sources` was not being saved to `state.json` due to missing field in `ProjectFullStateService.save()` whitelist. Fixed. Sources card in frontend not yet re-verified with a fresh test run.
 
-### `sources` field was not being persisted (found and fixed in this session)
-`ResearchAgent` sets `state.sources`, but `ProjectFullStateService.save()` used a manual field whitelist that didn't include `sources` — same bug class as the Phase 1 `last_error` gap. Result: the Sources card in the frontend has never actually rendered in any test run to date, silently. **Fixed**: `sources` added to the `save()` whitelist. Not yet re-verified with a fresh test run (do that before trusting the Sources card works).
+### Autopilot publish behaviour (open decision)
+Current: Autopilot publishes immediately after pipeline completes (Option A — true autopilot).
+Alternative: Autopilot generates fully automatically but always requires a manual publish step (Option B).
+No decision made — current implementation is Option A.
 
-## Immediate blockers (fix before anything else)
-1. ~~Ollama/llama3.2 not producing clean JSON for Scene Planning~~ — not reproduced in the latest live test (clean JSON parsed successfully, 3/3 scenes, correct total duration). Downgrading from "blocker" to "watch for recurrence" — this may have been intermittent rather than systemic; still worth adding output validation/repair eventually rather than assuming it's fully fixed.
-2. No **structured output validation / repair layer** for LLM responses — needed before Quality Scoring or Prompt A/B Testing can mean anything.
+### Moment-3 "Published" status (fixed, one open nuance)
+Previously nothing ever set a project/track's status to literally `"published"` (only `"completed"`), so the workspace's Moment-3 "Published successfully" screen could never trigger even after a real publish succeeded. **Fixed** — `ProjectStatusService.mark_published()` / `FormatTrackService.mark_published()` now fire when `publish_data.platforms` is non-empty after the publish stage; falls back to `mark_completed` if publishing was skipped (no platform connected).
 
-Want me to go through category 1 or 2 first and start fixing/building against this checklist?
+**Open nuance:** Moment 3 requires *every* track on the project to be `"published"`. On a video+blog project where only YouTube is connected (no WordPress), video reaches `"published"` but blog gracefully skips and stays `"completed"` — so the project shows Moment 2 ("ready to publish") indefinitely instead of ever reaching Moment 3, even though nothing is actually pending. Not a crash, just a UX rough edge — worth deciding whether "completed via graceful skip" should count as good-enough for Moment 3 display purposes.
+
+### WordPress publishing — untested live
+Built entirely from reading WordPress REST API documentation/patterns (Application Passwords auth, `/wp-json/wp/v2/posts`, `/media`, `/tags`) — no live site has confirmed it end-to-end yet. First real test may surface issues with auth header encoding, non-default permalink structures, or plugin conflicts.
+
+### Blog Markdown→HTML conversion is simplified
+The "Download HTML" action on Page 2 and the WordPress publish step (`markdown` PyPI package server-side) both convert `blog_content.body` from Markdown. The frontend's `simpleMarkdownToHtml()` (Page 2 download button) is a lightweight hand-rolled converter — headers, bold, italic, paragraphs only, not a full CommonMark implementation. Good enough for `BlogAgent`'s actual output shape, but won't handle nested lists, tables, or code blocks if the AI ever produces them.
+
+### Aspect ratio selected but not sent to backend (found during audit)
+`/generate/video` has a working aspect-ratio picker (16:9, 9:16, 1:1, 4:5) that saves into `ProjectConfigContext.videoSettings.aspectRatio`. However `GenerateProjectPage.handleGenerate()`'s payload to `POST /projects` never includes it, and `CreateProjectRequest` (backend schema) has no `aspect_ratio` field to receive it even if it were sent. The picker works, the value is stored client-side, but it never reaches the pipeline — every video generates at whatever the image/video agents default to regardless of what's selected.
+
+---
+
+## Next Up — Immediate
+
+**Before anything else:** live-test the WordPress connection end to end (Settings → connect → generate a blog project → confirm it lands as a real post). Nothing about the blog publishing path has been run against a real server yet.
+
+## Backlog — Not Yet Started
+
+Surfaced while building out the Blog format; parking here rather than building speculatively.
+
+- **Blog inline images** — plan called for 1-2 inline images for major sections beyond the cover image; not built, `BlogImagesService` only generates the cover.
+- **Regenerate-stage UI for the workspace** — backend already supports regenerating any individual stage for both video and blog (`regenerateTrackStage`/`regenerateStage` functions exist in `projectService.js`), but no button/UI in `ProjectWorkspacePage.jsx` calls them yet — imported but unused.
+- **`POST /projects/:id/add-format`** — the "+ Add format" button in the workspace and Page 2 both navigate to `/generate?project_id=X&mode=add_format`, but there's no backend endpoint to actually attach a new format track to an existing project yet (still section 6's open item).
+- **Scheduled publishing** — "Schedule" button is present but disabled with a "coming soon" label; no backend, no date/time picker.
+- **WordPress friction vs. YouTube** — flagged in conversation: unlike YouTube's OAuth (any user just clicks "Allow"), WordPress requires the user to already run their own self-hosted WordPress site and manually generate an Application Password. This is inherent to WordPress's decentralized architecture, not fixable in code. Open product question: keep WordPress as the default/required blog destination, or make it an optional power-user connection with a lower-friction default (e.g. "Download as Markdown/HTML")?
+
+---
+
+## Next Up — Phase 5 Plan
+
+**Goal:** Add Social Posts format + fix RAG accuracy + wire multi-language properly.
+
+**Order:**
+1. Live-verify the RAG fix (re-run the "Cockroach Janatha Party" case or similar against the real SerpAPI key, confirm authority sorting + boilerplate stripping actually fixes the fact-check failure)
+2. Social Posts format (`SocialCompilerService`, `SocialAgent`, `social_workflow.py`, track endpoints)
+3. Language enforcement — SEO in correct language, subtitle language param passed to Piper
+4. Newsletter format (shares most code with Blog)
+5. Podcast format (reuses voice pipeline, skips image/video stages)

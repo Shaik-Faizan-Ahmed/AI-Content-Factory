@@ -27,6 +27,14 @@ class ResearchAgent:
         else:
             print("[ResearchAgent] No RAG context — falling back to LLM memory only.")
 
+        # Let the frontend know we have sources and are now writing the report
+        ProjectStatusService.update(
+            project_id=state.project_id,
+            status="researching",
+            current_step="research",
+            progress=12,
+        )
+
         # ── Step 2: Build grounded research prompt ────────────────────────
         ai = AIService(state.ai_model)
 

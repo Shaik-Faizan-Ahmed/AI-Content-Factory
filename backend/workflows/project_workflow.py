@@ -1,0 +1,117 @@
+from dataclasses import asdict
+from models.project_state import ProjectState
+from models.blog_track_state import BlogTrackState
+from agents.research_agent import ResearchAgent
+from agents.cig_agent import CIGAgent
+from services.project_status_service import ProjectStatusService
+from services.project_full_state_service import ProjectFullStateService
+from services.format_track_service import FormatTrackService
+from services.continue_flag_service import ContinueFlagService
+
+
+class ProjectWorkflow:
+    """
+    Runs the stage shared by every format track (research + Content Intent
+    Graph) exactly once per project, on the project's own video-shaped
+    ProjectState (it already models research/CIG status via the Project DB
+    row from earlier phases). Once that shared stage completes, this fans
+    out into one independent Celery task per requested format — each track
+    runs its own pipeline from there and does not block on the others.
+    """
+
+    def __init__(self):
+        self.research_agent = ResearchAgent()
+        self.cig_agent = CIGAgent()
+
+    def _pause_if_review(self, state: ProjectState, stage: str):
+        if state.mode == "review":
+            ProjectStatusService.update(
+                project_id=state.project_id,
+                status="awaiting_review",
+                current_step=stage,
+                progress=state.progress,
+            )
+            ProjectFullStateService.save(state)
+            ContinueFlagService.wait_for_continue(state.project_id, stage)
+
+    def _run_shared_stage(self, state: ProjectState, stage_name: str, agent) -> ProjectState:
+        try:
+            state = agent.run(state)
+            state.last_error = None
+            return state
+        except Exception as e:
+            error_message = str(e)
+            print(f"[ProjectWorkflow] Shared stage '{stage_name}' failed: {error_message}")
+
+            state.last_error = {"stage": stage_name, "message": error_message}
+            ProjectStatusService.mark_stage_failed(state.project_id, stage_name, error_message)
+            ProjectFullStateService.save(state)
+
+            ContinueFlagService.wait_for_continue(state.project_id, stage_name)
+
+            reloaded = ProjectFullStateService.load_as_state(state.project_id)
+            if reloaded is not None:
+                state = reloaded
+            return state
+
+    def run_shared_stage(self, state: ProjectState) -> ProjectState:
+        state = self._run_shared_stage(state, "research", self.research_agent)
+        ProjectFullStateService.save(state)
+        self._pause_if_review(state, "research")
+
+        state = self._run_shared_stage(state, "content_intent_graph", self.cig_agent)
+        ProjectFullStateService.save(state)
+        self._pause_if_review(state, "content_intent_graph")
+
+        return state
+
+    @staticmethod
+    def build_blog_track_state(state: ProjectState) -> BlogTrackState:
+        return BlogTrackState(
+            project_id=state.project_id,
+            topic=state.topic,
+            language=state.language,
+            mode=state.mode,
+            user_id=state.user_id,
+            ai_model=state.ai_model,
+            research=state.research,
+            sources=state.sources,
+            content_intent_graph=state.content_intent_graph,
+        )
+
+    def run(self, state: ProjectState, formats: list):
+        """
+        Runs the shared stage, then dispatches one Celery task per format.
+        Imports the task module locally to avoid a circular import between
+        workflows/ and tasks/ (tasks/pipeline_tasks.py imports this module).
+        """
+        from tasks.pipeline_tasks import run_video_track_task, run_blog_track_task
+
+        # Create all track rows immediately so the frontend workspace page
+        # exits the "Setting up your project" screen as soon as the project
+        # is created — before research even starts.
+        for fmt in formats:
+            if fmt != "video":  # video track is represented by the Project row itself
+                FormatTrackService.create(state.project_id, fmt, user_id=state.user_id)
+
+        try:
+            state = self.run_shared_stage(state)
+        except Exception:
+            ProjectStatusService.mark_failed(state.project_id)
+            raise
+
+        if "video" in formats:
+            run_video_track_task.delay(asdict(state))
+        else:
+            ProjectStatusService.update(
+                project_id=state.project_id,
+                status="tracks_running",
+                current_step="tracks_running",
+                progress=state.progress,
+            )
+
+        if "blog" in formats:
+            blog_state = ProjectWorkflow.build_blog_track_state(state)
+            run_blog_track_task.delay(asdict(blog_state))
+
+        return state

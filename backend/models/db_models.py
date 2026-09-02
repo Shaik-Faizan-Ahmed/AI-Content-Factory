@@ -30,9 +30,32 @@ class Project(Base):
     thumbnail_url = Column(Text, default="")
     video_type    = Column(String(100), default="")
     duration      = Column(Integer, default=60)
+    formats       = Column(Text, default='["video"]')
     created_at    = Column(DateTime, default=datetime.utcnow)
 
-    user = relationship("User", back_populates="projects")
+    user   = relationship("User", back_populates="projects")
+    tracks = relationship("FormatTrack", back_populates="project", cascade="all, delete-orphan")
+
+
+class FormatTrack(Base):
+    """
+    One row per non-video format track on a project (video keeps using the
+    Project row's own status/current_step/progress columns for backward
+    compatibility — it predates the multi-format-track model). Each track
+    runs its own independent pipeline after the shared research + Content
+    Intent Graph stage completes on the parent Project.
+    """
+    __tablename__ = "format_tracks"
+
+    id           = Column(Integer, primary_key=True, autoincrement=True)
+    project_id   = Column(String(36), ForeignKey("projects.id"), nullable=False, index=True)
+    format       = Column(String(50), nullable=False)
+    status       = Column(String(50), default="queued")
+    current_step = Column(String(50), default="queued")
+    progress     = Column(Integer, default=0)
+    created_at   = Column(DateTime, default=datetime.utcnow)
+
+    project = relationship("Project", back_populates="tracks")
 
 
 class PlatformConnection(Base):
@@ -48,3 +71,4 @@ class PlatformConnection(Base):
     channel_id    = Column(String(255), nullable=True)
 
     user = relationship("User", back_populates="platform_connections")
+

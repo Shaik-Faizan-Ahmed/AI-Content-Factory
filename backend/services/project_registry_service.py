@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from config.database import SessionLocal
 from models.db_models import Project
 
@@ -14,6 +15,7 @@ class ProjectRegistryService:
         video_type: str = "",
         duration: int = None,
         user_id: str = None,
+        formats: list = None,
     ):
         db = SessionLocal()
         try:
@@ -27,6 +29,7 @@ class ProjectRegistryService:
                 thumbnail_url="",
                 video_type=video_type or "",
                 duration=duration or 60,
+                formats=json.dumps(formats or ["video"]),
                 created_at=datetime.utcnow(),
             )
             db.add(project)
@@ -89,6 +92,10 @@ class ProjectRegistryService:
 
     @staticmethod
     def _to_dict(project: Project) -> dict:
+        try:
+            formats = json.loads(project.formats) if project.formats else ["video"]
+        except (TypeError, ValueError):
+            formats = ["video"]
         return {
             "project_id":    project.id,
             "user_id":       project.user_id,
@@ -99,5 +106,6 @@ class ProjectRegistryService:
             "thumbnail_url": project.thumbnail_url or "",
             "video_type":    project.video_type or "",
             "duration":      project.duration,
+            "formats":       formats,
             "created_at":    project.created_at.isoformat() if project.created_at else "",
         }

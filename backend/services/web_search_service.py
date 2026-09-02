@@ -10,37 +10,74 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
+_TRUSTED_DOMAINS = {
+    "wikipedia.org":  10,
+    "britannica.com": 9,
+    "reuters.com":    8,
+    "apnews.com":     8,
+    "bbc.com":        8,
+    "bbc.co.uk":      8,
+    "theguardian.com":7,
+    "nytimes.com":    7,
+    "npr.org":        7,
+    "nature.com":     9,
+    "sciencedirect.com": 8,
+    "pubmed.ncbi.nlm.nih.gov": 9,
+    "gov":            8,
+    "edu":            8,
+}
+
+_PENALISED_KEYWORDS = [
+    "fan", "unofficial", "satire", "parody", "commentary",
+    "forum", "reddit", "quora", "answers", "wiki.fandom",
+    "buzzfeed", "listverse",
+]
+
+
+def _score_url(url: str, title: str) -> int:
+    url_lower   = url.lower()
+    title_lower = title.lower()
+
+    for kw in _PENALISED_KEYWORDS:
+        if kw in url_lower or kw in title_lower:
+            return -1
+
+    for domain, score in _TRUSTED_DOMAINS.items():
+        if domain in url_lower:
+            return score
+
+    if ".gov" in url_lower:
+        return 8
+    if ".edu" in url_lower:
+        return 7
+    if ".org" in url_lower:
+        return 5
+
+    return 3
+
+
+def _authority_label(score: int) -> str:
+    if score >= 8:
+        return "HIGH AUTHORITY"
+    if score >= 5:
+        return "MEDIUM AUTHORITY"
+    if score >= 0:
+        return "LOW AUTHORITY"
+    return "PENALISED"
+
 
 class WebSearchService:
-    """
-    Uses SerpAPI's Google web-search engine to retrieve real web results
-    for a given query.
-
-    Requires in .env:
-        SERPAPI_RAG_KEY  — dedicated key for RAG text search (preferred)
-        SERPAPI_KEY      — used as a fallback if SERPAPI_RAG_KEY is not set
-                            (same account/quota as real image search)
-
-    Falls back gracefully to an empty result list if no key is available
-    or the request fails, so the pipeline still runs (just without RAG grounding).
-    """
 
     BASE_URL = "https://serpapi.com/search.json"
 
     def __init__(self):
-        self.api_key = os.getenv("SERPAPI_RAG_KEY", "").strip() or os.getenv("SERPAPI_KEY", "").strip()
+        self.api_key  = os.getenv("SERPAPI_RAG_KEY", "").strip() or os.getenv("SERPAPI_KEY", "").strip()
         self.available = bool(self.api_key)
 
         if not self.available:
-            print("[WebSearchService] SERPAPI_RAG_KEY / SERPAPI_KEY "
-                  "not set — web search disabled, RAG will be skipped.")
+            print("[WebSearchService] SERPAPI_RAG_KEY / SERPAPI_KEY not set — web search disabled.")
 
     def search(self, query: str, num: int = 5) -> list[dict]:
-        """
-        Returns up to `num` results, each a dict:
-            { "title": str, "url": str, "snippet": str }
-        Returns [] on any failure.
-        """
         if not self.available:
             return []
 
@@ -48,36 +85,48 @@ class WebSearchService:
             "engine":  "google",
             "q":       query,
             "api_key": self.api_key,
-            "num":     min(num, 10),
+            "num":     min(num + 3, 10),
             "hl":      "en",
             "gl":      "us",
         })
 
-        request = urllib.request.Request(
+        req = urllib.request.Request(
             f"{self.BASE_URL}?{params}",
             headers={"Accept": "application/json"},
         )
 
         try:
-            with urllib.request.urlopen(request, timeout=10) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             print(f"[WebSearchService] Search failed for '{query}': {e}")
             return []
 
         if "error" in data:
-            print(f"[WebSearchService] SerpAPI error for '{query}': {data['error']}")
+            print(f"[WebSearchService] SerpAPI error: {data['error']}")
             return []
 
-        results = []
+        raw = []
         for item in data.get("organic_results", []):
-            results.append({
-                "title":   item.get("title", ""),
-                "url":     item.get("link", ""),
-                "snippet": item.get("snippet", ""),
+            url   = item.get("link", "")
+            title = item.get("title", "")
+            score = _score_url(url, title)
+            if score < 0:
+                print(f"[WebSearchService] Skipping penalised source: {url}")
+                continue
+            raw.append({
+                "title":     title,
+                "url":       url,
+                "snippet":   item.get("snippet", ""),
+                "score":     score,
+                "authority": _authority_label(score),
             })
-            if len(results) >= num:
-                break
 
-        print(f"[WebSearchService] '{query}' → {len(results)} results")
+        raw.sort(key=lambda r: r["score"], reverse=True)
+        results = raw[:num]
+
+        print(f"[WebSearchService] '{query}' → {len(results)} results (sorted by authority)")
+        for r in results:
+            print(f"  [{r['authority']}] {r['url']}")
+
         return results

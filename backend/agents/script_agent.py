@@ -1,6 +1,6 @@
+import json
 from models.project_state import ProjectState
 from services.ai_service import AIService
-from services.ollama_service import OllamaService
 from services.project_status_service import ProjectStatusService
 
 
@@ -12,7 +12,7 @@ class ScriptAgent:
             project_id=state.project_id,
             status="writing_script",
             current_step="script",
-            progress=20
+            progress=20,
         )
 
         if state.custom_script and state.custom_script.strip():
@@ -44,53 +44,70 @@ class ScriptAgent:
         }
 
         duration_instruction = duration_rules.get(state.duration, duration_rules[60])
-        style_instruction = style_rules.get(state.video_type.lower(), style_rules["educational"])
+        style_instruction    = style_rules.get(state.video_type.lower(), style_rules["educational"])
 
-        prompt = f"""
-You are a professional script writer.
+        cig = getattr(state, "content_intent_graph", {})
 
-Language:
-{state.language}
+        if cig and cig.get("key_points"):
+            key_points_text = "\n".join([
+                f"- {kp.get('point', '')} [importance: {kp.get('importance', 'medium')}]"
+                for kp in cig.get("key_points", [])
+            ])
+            structure_text = "\n".join([
+                f"{i+1}. {beat.get('beat', '')}: {beat.get('description', '')}"
+                for i, beat in enumerate(cig.get("structure", []))
+            ])
+            content_context = f"""CONTENT INTENT GRAPH (structured content intelligence — use this as your primary source):
 
-Video Type:
-{state.video_type}
+Topic: {cig.get('topic', state.topic)}
+Summary: {cig.get('summary', '')}
+Hook: {cig.get('hook', '')}
+Audience: {cig.get('audience', '')}
+Tone: {cig.get('tone', state.video_type)}
+
+Key Points (ONLY use facts from this list — do not fabricate):
+{key_points_text}
+
+Narrative Structure to Follow:
+{structure_text}
+
+Raw Research (additional context):
+{state.research[:1000] if state.research else 'None'}"""
+        else:
+            content_context = f"""Research (use this as your factual source of truth):
+{state.research}"""
+
+        prompt = f"""You are a professional script writer.
+
+Language: {state.language}
+Video Type: {state.video_type}
 
 Requirements:
-
 {style_instruction}
 
 {duration_instruction}
 
+{content_context}
+
 IMPORTANT:
-
-Return ONLY narration.
-
-Do NOT describe visuals.
-
-Do NOT describe camera shots.
-
-Do NOT describe music.
-
-Do NOT write NARRATOR.
+- Return ONLY narration text.
+- Do NOT describe visuals, camera shots, or music.
+- Do NOT write NARRATOR or character names.
+- Only include facts present in the Key Points above. Do not fabricate.
 
 Format:
 
 [SCENE_1]
-Narration
+Narration text here.
 
 [SCENE_2]
-Narration
+Narration text here.
 
 Continue until all scenes are completed.
-
-Research (use this as your factual source of truth):
-
-{state.research}
 """
 
         state.script = ai.generate(prompt)
 
-        # Hard enforce word limit — LLMs often overshoot
         word_limits = {30: 70, 60: 140, 90: 210, 180: 420, 300: 680, 600: 1350}
         limit = word_limits.get(state.duration, 140)
         words = state.script.split()
