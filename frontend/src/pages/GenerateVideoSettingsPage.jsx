@@ -29,6 +29,18 @@ const DURATION_SECONDS = [30, 60, 90, 180, 300, 600]
 const SCRIPT_OPTIONS = ["Auto Script", "Custom Script"]
 const ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:5"]
 
+// Only shown in add-format mode — normally this lives in the main
+// /generate page's Shared Settings, but that block is hidden/frozen when
+// adding a format to an existing project, so video still needs it here.
+const VIDEO_TYPES = [
+    { value: "educational",  label: "Educational"  },
+    { value: "documentary",  label: "Documentary"  },
+    { value: "storytelling", label: "Storytelling" },
+    { value: "news",         label: "News"         },
+    { value: "motivational", label: "Motivational" },
+    { value: "brainrot",     label: "Brainrot"     },
+]
+
 function SectionLabel({ children, small }) {
     return (
         <h3 style={{
@@ -115,6 +127,7 @@ export default function GenerateVideoSettingsPage() {
     const [voice, setVoice]               = useState(VOICES.find(v => v.name.toLowerCase() === vs.voice)?.name || "Narrator")
     const [subtitlesOn, setSubtitlesOn]   = useState(vs.subtitles)
     const [aspectRatio, setAspectRatio]   = useState(vs.aspectRatio)
+    const [videoType, setVideoType]       = useState(vs.videoType || "educational")
 
     const filteredVoices = VOICES.filter(v => v.name.toLowerCase().includes(voiceSearch.toLowerCase()))
     const selectedStyleObj = STYLES.find(s => s.name === style)
@@ -128,6 +141,7 @@ export default function GenerateVideoSettingsPage() {
             aspectRatio,
             imageSource,
             customScript: scriptMode === "Custom Script" ? customScript.trim() : "",
+            ...(config.addFormatMode ? { videoType } : {}),
         })
         navigate("/generate")
     }
@@ -158,6 +172,22 @@ export default function GenerateVideoSettingsPage() {
                         </div>
 
                         <GroupCard title="Script">
+
+                            {config.addFormatMode && (
+                                <div>
+                                    <SectionLabel small>Script Type</SectionLabel>
+                                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                                        {VIDEO_TYPES.map(vt => (
+                                            <PillOption key={vt.value} active={videoType === vt.value} onClick={() => setVideoType(vt.value)}>
+                                                {vt.label}
+                                            </PillOption>
+                                        ))}
+                                    </div>
+                                    <p style={{ fontSize: "11px", color: "#999", margin: "8px 0 0 0" }}>
+                                        Normally set in Shared Settings — shown here since that's reused/frozen when adding a format.
+                                    </p>
+                                </div>
+                            )}
 
                             <div>
                                 <SectionLabel small>Script</SectionLabel>

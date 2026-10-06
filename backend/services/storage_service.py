@@ -132,6 +132,18 @@ class StorageService:
         return path
     
     @classmethod
+    def get_podcast_path(
+        cls,
+        project_id: str
+    ):
+        path = (
+            cls.get_project_path(project_id)
+            / "podcast"
+        )
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @classmethod
     def get_blog_images_path(
         cls,
         project_id: str

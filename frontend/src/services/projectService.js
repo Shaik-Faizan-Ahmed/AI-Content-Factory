@@ -65,6 +65,11 @@ export const skipPublish = async (projectId) => {
     return response.data
 }
 
+export const addFormatToProject = async (projectId, format, settings = {}) => {
+    const response = await api.post(`/projects/${projectId}/tracks`, { format, ...settings })
+    return response.data
+}
+
 export const deleteProject = async (projectId) => {
     const response = await api.delete(`/projects/${projectId}`)
     return response.data

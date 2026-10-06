@@ -3,15 +3,22 @@ from dataclasses import asdict
 from config.celery_app import celery_app
 from models.project_state import ProjectState
 from models.blog_track_state import BlogTrackState
+from models.social_track_state import SocialTrackState
+from models.podcast_track_state import PodcastTrackState
 from workflows.project_workflow import ProjectWorkflow
 from workflows.content_workflow import ContentWorkflow
 from workflows.blog_workflow import BlogWorkflow
+from workflows.social_workflow import SocialWorkflow
+from workflows.podcast_workflow import PodcastWorkflow
 from services.project_full_state_service import ProjectFullStateService
 from services.blog_full_state_service import BlogFullStateService
+from services.podcast_full_state_service import PodcastFullStateService
 from services.continue_flag_service import ContinueFlagService
 
-VALID_STATE_FIELDS = set(ProjectState.__dataclass_fields__.keys())
-VALID_BLOG_FIELDS = set(BlogTrackState.__dataclass_fields__.keys())
+VALID_STATE_FIELDS  = set(ProjectState.__dataclass_fields__.keys())
+VALID_BLOG_FIELDS   = set(BlogTrackState.__dataclass_fields__.keys())
+VALID_SOCIAL_FIELDS = set(SocialTrackState.__dataclass_fields__.keys())
+VALID_PODCAST_FIELDS = set(PodcastTrackState.__dataclass_fields__.keys())
 
 
 def _state_from_dict(data: dict) -> ProjectState:
@@ -22,6 +29,16 @@ def _state_from_dict(data: dict) -> ProjectState:
 def _blog_state_from_dict(data: dict) -> BlogTrackState:
     filtered = {k: v for k, v in data.items() if k in VALID_BLOG_FIELDS}
     return BlogTrackState(**filtered)
+
+
+def _social_state_from_dict(data: dict) -> SocialTrackState:
+    filtered = {k: v for k, v in data.items() if k in VALID_SOCIAL_FIELDS}
+    return SocialTrackState(**filtered)
+
+
+def _podcast_state_from_dict(data: dict) -> PodcastTrackState:
+    filtered = {k: v for k, v in data.items() if k in VALID_PODCAST_FIELDS}
+    return PodcastTrackState(**filtered)
 
 
 @celery_app.task(name="pipeline.run_project", bind=True, max_retries=0)
@@ -48,6 +65,14 @@ def run_video_track_task(self, state_dict: dict):
 def run_blog_track_task(self, state_dict: dict):
     state = _blog_state_from_dict(state_dict)
     workflow = BlogWorkflow()
+    result_state = workflow.run(state)
+    return asdict(result_state)
+
+
+@celery_app.task(name="pipeline.run_social_track", bind=True, max_retries=0)
+def run_social_track_task(self, state_dict: dict):
+    state = _social_state_from_dict(state_dict)
+    workflow = SocialWorkflow()
     result_state = workflow.run(state)
     return asdict(result_state)
 
@@ -86,6 +111,36 @@ def regenerate_blog_stage_task(self, state_dict: dict, stage: str):
         # run_single_stage + set_flag is wrong here because the workflow
         # thread already exited on failure — there is nobody waiting on
         # that flag. run_from_stage restarts the pipeline from this point.
+        state = workflow.run_from_stage(state, stage)
+        return {"status": "ok", "stage": stage}
+    except Exception as e:
+        return {"status": "error", "stage": stage, "message": str(e)}
+
+
+@celery_app.task(name="pipeline.regenerate_social_stage", bind=True, max_retries=0)
+def regenerate_social_stage_task(self, state_dict: dict, stage: str):
+    state = _social_state_from_dict(state_dict)
+    workflow = SocialWorkflow()
+    try:
+        state = workflow.run_from_stage(state, stage)
+        return {"status": "ok", "stage": stage}
+    except Exception as e:
+        return {"status": "error", "stage": stage, "message": str(e)}
+
+
+@celery_app.task(name="pipeline.run_podcast_track", bind=True, max_retries=0)
+def run_podcast_track_task(self, state_dict: dict):
+    state = _podcast_state_from_dict(state_dict)
+    workflow = PodcastWorkflow()
+    result_state = workflow.run(state)
+    return asdict(result_state)
+
+
+@celery_app.task(name="pipeline.regenerate_podcast_stage", bind=True, max_retries=0)
+def regenerate_podcast_stage_task(self, state_dict: dict, stage: str):
+    state = _podcast_state_from_dict(state_dict)
+    workflow = PodcastWorkflow()
+    try:
         state = workflow.run_from_stage(state, stage)
         return {"status": "ok", "stage": stage}
     except Exception as e:

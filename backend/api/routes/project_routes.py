@@ -16,11 +16,17 @@ from services.workflow_runner_service import WorkflowRunnerService
 from services.publish_service import PublishService
 from services.blog_publish_service import BlogPublishService
 from services.format_track_service import FormatTrackService
+from services.project_status_service import ProjectStatusService
 from services.blog_full_state_service import BlogFullStateService
+from services.social_full_state_service import SocialFullStateService
+from services.podcast_full_state_service import PodcastFullStateService
+from services.podcast_publish_service import PodcastPublishService
 from models.project_state import ProjectState
 from models.blog_track_state import BlogTrackState
+from models.social_track_state import SocialTrackState
+from models.podcast_track_state import PodcastTrackState
 from models.db_models import User
-from tasks.pipeline_tasks import regenerate_stage_task, regenerate_blog_stage_task
+from tasks.pipeline_tasks import regenerate_stage_task, regenerate_blog_stage_task, regenerate_social_stage_task, regenerate_podcast_stage_task
 from pathlib import Path
 
 router = APIRouter()
@@ -264,7 +270,50 @@ def republish_track(
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
+    if format == "social":
+        state_data = SocialFullStateService.load(project_id)
+        if not state_data:
+            raise HTTPException(status_code=404, detail="Social state not found")
+        state = build_social_state(state_data)
+        state.user_id = current_user.id
+        try:
+            publish_data = PublishService.publish(state)
+            state.publish_data = publish_data
+            SocialFullStateService.save(state)
+            return publish_data
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    if format == "podcast":
+        state_data = PodcastFullStateService.load(project_id)
+        if not state_data:
+            raise HTTPException(status_code=404, detail="Podcast state not found")
+        state = build_podcast_state(state_data)
+        state.user_id = current_user.id
+        try:
+            publish_data = PodcastPublishService.publish(state)
+            state.publish_data = publish_data
+            PodcastFullStateService.save(state)
+            return publish_data
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
     raise HTTPException(status_code=400, detail=f"Use /projects/{project_id}/republish for the video track")
+
+
+class AddFormatRequest(BaseModel):
+    format: str
+    # Video-specific fields — ignored for blog/social, used only when
+    # format == "video". Mirrors CreateProjectRequest's defaults so a
+    # video added post-hoc behaves the same as one created fresh.
+    duration: int = 60
+    voice: str = "narrator"
+    style: str = "documentary"
+    subtitles: bool = True
+    image_source: str = "ai"
+    aspect_ratio: str = "16:9"
+    custom_script: str | None = None
+    video_type: str = "educational"
 
 
 class TrackContinueRequest(BaseModel):
@@ -276,11 +325,23 @@ class TrackRegenerateRequest(BaseModel):
 
 
 VALID_BLOG_FIELDS = set(BlogTrackState.__dataclass_fields__.keys())
+VALID_SOCIAL_FIELDS = set(SocialTrackState.__dataclass_fields__.keys())
+VALID_PODCAST_FIELDS = set(PodcastTrackState.__dataclass_fields__.keys())
 
 
 def build_blog_state(data: dict) -> BlogTrackState:
     filtered = {k: v for k, v in data.items() if k in VALID_BLOG_FIELDS}
     return BlogTrackState(**filtered)
+
+
+def build_social_state(data: dict) -> SocialTrackState:
+    filtered = {k: v for k, v in data.items() if k in VALID_SOCIAL_FIELDS}
+    return SocialTrackState(**filtered)
+
+
+def build_podcast_state(data: dict) -> PodcastTrackState:
+    filtered = {k: v for k, v in data.items() if k in VALID_PODCAST_FIELDS}
+    return PodcastTrackState(**filtered)
 
 
 @router.get("/projects/{project_id}/tracks")
@@ -309,6 +370,134 @@ def get_project_tracks(
     return {"project_id": project_id, "tracks": tracks}
 
 
+@router.post("/projects/{project_id}/tracks")
+def add_format_track(
+    project_id: str,
+    body: AddFormatRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Add a new format track to an already-existing project.
+    Reuses research + CIG that already ran — does NOT re-run them.
+    """
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    fmt = body.format.lower()
+    if fmt not in {"blog", "social", "video", "podcast"}:
+        raise HTTPException(status_code=400, detail=f"Adding '{fmt}' is not supported yet. Supported: blog, social, video, podcast")
+
+    existing_formats = project.get("formats") or ["video"]
+    if fmt in existing_formats:
+        raise HTTPException(status_code=409, detail=f"This project already has a '{fmt}' track.")
+
+    state_data = ProjectFullStateService.load(project_id)
+    if not state_data:
+        raise HTTPException(status_code=404, detail="Project state not found.")
+    if not state_data.get("research"):
+        raise HTTPException(status_code=400, detail="Research has not completed yet — wait for the project to finish before adding a format.")
+
+    # Create FormatTrack row immediately so the workspace sees it.
+    # Video is the one exception — it isn't a FormatTrack row; it lives on
+    # the Project row itself (predates the multi-track model), and
+    # get_project_tracks() already synthesizes it from `formats` + the
+    # Project row's own status/current_step/progress.
+    if fmt != "video":
+        FormatTrackService.create(project_id, fmt)
+
+    # Update formats list on the Project row
+    updated_formats = existing_formats + [fmt]
+    ProjectRegistryService.update_project(project_id, {"formats": json.dumps(updated_formats)})
+
+    # Build the track state seeded with existing research — skip re-running
+    # the shared research + CIG stage, which already ran for this project.
+    if fmt == "blog":
+        from tasks.pipeline_tasks import run_blog_track_task
+        blog_state = BlogTrackState(
+            project_id=project_id,
+            topic=state_data.get("topic", ""),
+            language=state_data.get("language", "english"),
+            mode=state_data.get("mode", "review"),
+            user_id=current_user.id,
+            ai_model=state_data.get("ai_model", "cloud_ai"),
+            research=state_data.get("research", ""),
+            sources=state_data.get("sources", []),
+            content_intent_graph=state_data.get("content_intent_graph", {}),
+        )
+        run_blog_track_task.delay(asdict(blog_state))
+    elif fmt == "social":
+        from tasks.pipeline_tasks import run_social_track_task
+        social_state = SocialTrackState(
+            project_id=f"{project_id}__social",
+            parent_project_id=project_id,
+            topic=state_data.get("topic", ""),
+            language=state_data.get("language", "english"),
+            mode=state_data.get("mode", "review"),
+            user_id=current_user.id,
+            ai_model=state_data.get("ai_model", "cloud_ai"),
+            research=state_data.get("research", ""),
+            sources=state_data.get("sources", []),
+            content_intent_graph=state_data.get("content_intent_graph", {}),
+            voice=state_data.get("voice", "narrator"),
+            video_type=state_data.get("video_type", "educational"),
+            style=state_data.get("style", "documentary"),
+            image_source=state_data.get("image_source", "ai"),
+        )
+        run_social_track_task.delay(asdict(social_state))
+    elif fmt == "video":
+        from tasks.pipeline_tasks import run_video_track_task
+        video_state = ProjectState(
+            project_id=project_id,
+            topic=state_data.get("topic", ""),
+            language=state_data.get("language", "english"),
+            mode=state_data.get("mode", "review"),
+            user_id=current_user.id,
+            ai_model=state_data.get("ai_model", "cloud_ai"),
+            research=state_data.get("research", ""),
+            sources=state_data.get("sources", []),
+            content_intent_graph=state_data.get("content_intent_graph", {}),
+            # New-to-video fields, not frozen — collected via /generate/video
+            video_type=body.video_type,
+            duration=body.duration,
+            voice=body.voice,
+            style=body.style,
+            subtitles=body.subtitles,
+            image_source=body.image_source,
+            aspect_ratio=body.aspect_ratio,
+            custom_script=body.custom_script,
+        )
+        # Video's status lives on the Project row, which still has whatever
+        # status an earlier format track left it at (e.g. "completed" from
+        # blog finishing first) — reset it so the workspace shows this new
+        # video track as freshly queued instead of stale/misleading.
+        ProjectStatusService.update(project_id, status="queued", current_step="queued", progress=0)
+        run_video_track_task.delay(asdict(video_state))
+    elif fmt == "podcast":
+        from tasks.pipeline_tasks import run_podcast_track_task
+        podcast_state = PodcastTrackState(
+            project_id=project_id,
+            topic=state_data.get("topic", ""),
+            language=state_data.get("language", "english"),
+            mode=state_data.get("mode", "review"),
+            user_id=current_user.id,
+            ai_model=state_data.get("ai_model", "cloud_ai"),
+            research=state_data.get("research", ""),
+            sources=state_data.get("sources", []),
+            content_intent_graph=state_data.get("content_intent_graph", {}),
+            host_a_voice=state_data.get("voice", "narrator"),
+            host_b_voice="energetic",
+        )
+        run_podcast_track_task.delay(asdict(podcast_state))
+
+    return {
+        "status": "queued",
+        "project_id": project_id,
+        "format": fmt,
+        "formats": updated_formats,
+    }
+
+
 @router.get("/projects/{project_id}/tracks/{format}/state")
 def get_track_state(
     project_id: str,
@@ -330,6 +519,26 @@ def get_track_state(
         state["cover_image_url"] = to_url(state.get("cover_image_path", ""))
         return state
 
+    if format == "social":
+        state = SocialFullStateService.load(project_id)
+        if not state:
+            track = FormatTrackService.get(project_id, "social")
+            return track or {"format": "social", "status": "queued"}
+        state["video_url"] = to_url(state.get("video_path", ""))
+        state["audio_url"] = to_url(state.get("audio_path", ""))
+        state["thumbnail_urls"] = [to_url(p) for p in state.get("thumbnail_paths", [])]
+        state["thumbnail_url"] = next((u for u in state["thumbnail_urls"] if u), "")
+        return state
+
+    if format == "podcast":
+        state = PodcastFullStateService.load(project_id)
+        if not state:
+            track = FormatTrackService.get(project_id, "podcast")
+            return track or {"format": "podcast", "status": "queued"}
+        state["audio_url"] = to_url(state.get("audio_path", ""))
+        state["audio_wav_url"] = to_url(state.get("audio_wav_path", ""))
+        return state
+
     raise HTTPException(status_code=400, detail=f"Unknown format: {format}")
 
 
@@ -349,6 +558,14 @@ def continue_track(
         return {"status": "ok", "format": format, "stage": body.stage}
 
     if format == "blog":
+        ContinueFlagService.set_flag(project_id, body.stage)
+        return {"status": "ok", "format": format, "stage": body.stage}
+
+    if format == "social":
+        ContinueFlagService.set_flag(project_id, body.stage)
+        return {"status": "ok", "format": format, "stage": body.stage}
+
+    if format == "podcast":
         ContinueFlagService.set_flag(project_id, body.stage)
         return {"status": "ok", "format": format, "stage": body.stage}
 
@@ -374,6 +591,32 @@ def regenerate_track_stage(
             raise HTTPException(status_code=400, detail=f"Unknown blog stage: {body.stage}")
         state = build_blog_state(state_data)
         regenerate_blog_stage_task.delay(asdict(state), body.stage)
+        return {"status": "regenerating", "format": format, "stage": body.stage}
+
+    if format == "social":
+        state_data = SocialFullStateService.load(project_id)
+        if not state_data:
+            raise HTTPException(status_code=404, detail="Social state not found")
+        valid_social_stages = {
+            "social_script", "social_scene_planning", "social_image_generation",
+            "social_voice_generation", "social_video_assembly",
+            "social_thumbnail_generation", "social_seo_generation", "social_publishing",
+        }
+        if body.stage not in valid_social_stages:
+            raise HTTPException(status_code=400, detail=f"Unknown social stage: {body.stage}")
+        state = build_social_state(state_data)
+        regenerate_social_stage_task.delay(asdict(state), body.stage)
+        return {"status": "regenerating", "format": format, "stage": body.stage}
+
+    if format == "podcast":
+        state_data = PodcastFullStateService.load(project_id)
+        if not state_data:
+            raise HTTPException(status_code=404, detail="Podcast state not found")
+        valid_podcast_stages = {"podcast_script", "podcast_voice", "podcast_publishing"}
+        if body.stage not in valid_podcast_stages:
+            raise HTTPException(status_code=400, detail=f"Unknown podcast stage: {body.stage}")
+        state = build_podcast_state(state_data)
+        regenerate_podcast_stage_task.delay(asdict(state), body.stage)
         return {"status": "regenerating", "format": format, "stage": body.stage}
 
     raise HTTPException(status_code=400, detail=f"Use /projects/{project_id}/regenerate for the video track")
@@ -524,6 +767,93 @@ async def _blog_event_stream(project_id: str):
             elapsed_since_heartbeat = 0
 
 
+def _social_track_snapshot(project_id: str):
+    track = FormatTrackService.get(project_id, "social")
+    if not track:
+        return {"status": "queued", "current_step": "queued", "progress": 0}
+    return {
+        "status":       track.get("status"),
+        "current_step": track.get("current_step"),
+        "progress":     track.get("progress"),
+    }
+
+
+async def _social_event_stream(project_id: str):
+    last_snapshot = None
+    elapsed_since_heartbeat = 0
+    poll_seconds = 1.5
+    heartbeat_every = 15
+
+    while True:
+        snapshot = _social_track_snapshot(project_id)
+
+        if snapshot != last_snapshot:
+            full_state = SocialFullStateService.load(project_id)
+            payload = full_state if full_state else dict(snapshot)
+            payload["status"]       = snapshot["status"]
+            payload["current_step"] = snapshot["current_step"]
+            payload["progress"]     = snapshot["progress"]
+            if full_state:
+                payload["video_url"] = to_url(payload.get("video_path", ""))
+                payload["audio_url"] = to_url(payload.get("audio_path", ""))
+                payload["thumbnail_urls"] = [to_url(p) for p in payload.get("thumbnail_paths", [])]
+            yield f"data: {json.dumps(payload)}\n\n"
+            last_snapshot = snapshot
+            elapsed_since_heartbeat = 0
+
+        if snapshot["status"] in ("completed", "published", "failed"):
+            return
+
+        await asyncio.sleep(poll_seconds)
+        elapsed_since_heartbeat += poll_seconds
+        if elapsed_since_heartbeat >= heartbeat_every:
+            yield ": heartbeat\n\n"
+            elapsed_since_heartbeat = 0
+
+
+def _podcast_track_snapshot(project_id: str):
+    track = FormatTrackService.get(project_id, "podcast")
+    if not track:
+        return {"status": "queued", "current_step": "queued", "progress": 0}
+    return {
+        "status":       track.get("status"),
+        "current_step": track.get("current_step"),
+        "progress":     track.get("progress"),
+    }
+
+
+async def _podcast_event_stream(project_id: str):
+    last_snapshot = None
+    elapsed_since_heartbeat = 0
+    poll_seconds = 1.5
+    heartbeat_every = 15
+
+    while True:
+        snapshot = _podcast_track_snapshot(project_id)
+
+        if snapshot != last_snapshot:
+            full_state = PodcastFullStateService.load(project_id)
+            payload = full_state if full_state else dict(snapshot)
+            payload["status"]       = snapshot["status"]
+            payload["current_step"] = snapshot["current_step"]
+            payload["progress"]     = snapshot["progress"]
+            if full_state:
+                payload["audio_url"]     = to_url(payload.get("audio_path", ""))
+                payload["audio_wav_url"] = to_url(payload.get("audio_wav_path", ""))
+            yield f"data: {json.dumps(payload)}\n\n"
+            last_snapshot = snapshot
+            elapsed_since_heartbeat = 0
+
+        if snapshot["status"] in ("completed", "published", "failed"):
+            return
+
+        await asyncio.sleep(poll_seconds)
+        elapsed_since_heartbeat += poll_seconds
+        if elapsed_since_heartbeat >= heartbeat_every:
+            yield ": heartbeat\n\n"
+            elapsed_since_heartbeat = 0
+
+
 @router.get("/projects/{project_id}/tracks/{format}/events")
 async def track_events(
     project_id: str,
@@ -560,6 +890,24 @@ async def track_events(
             raise HTTPException(status_code=400, detail="This project has no blog track")
         return StreamingResponse(
             _blog_event_stream(project_id),
+            media_type="text/event-stream",
+            headers=sse_headers,
+        )
+
+    if format == "social":
+        if "social" not in (project.get("formats") or []):
+            raise HTTPException(status_code=400, detail="This project has no social track")
+        return StreamingResponse(
+            _social_event_stream(project_id),
+            media_type="text/event-stream",
+            headers=sse_headers,
+        )
+
+    if format == "podcast":
+        if "podcast" not in (project.get("formats") or []):
+            raise HTTPException(status_code=400, detail="This project has no podcast track")
+        return StreamingResponse(
+            _podcast_event_stream(project_id),
             media_type="text/event-stream",
             headers=sse_headers,
         )

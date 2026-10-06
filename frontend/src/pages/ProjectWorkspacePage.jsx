@@ -27,6 +27,25 @@ const BLOG_STAGES = [
     { key: "blog_publishing",      label: "Publishing"     },
 ]
 
+const SOCIAL_STAGES = [
+    { key: "research",                     label: "Research"        },
+    { key: "content_intent_graph",         label: "Content graph"   },
+    { key: "social_script",                label: "Script"          },
+    { key: "social_scene_planning",        label: "Scene planning"  },
+    { key: "social_image_generation",      label: "Image generation"},
+    { key: "social_voice_generation",      label: "Voice"           },
+    { key: "social_video_assembly",        label: "Video assembly"  },
+    { key: "social_seo_generation",        label: "SEO"             },
+]
+
+const PODCAST_STAGES = [
+    { key: "research",             label: "Research"      },
+    { key: "content_intent_graph", label: "Content graph" },
+    { key: "podcast_script",       label: "Script"        },
+    { key: "podcast_voice",        label: "Voice synthesis" },
+    { key: "podcast_publishing",   label: "Publishing"    },
+]
+
 function stageStatus(stageKey, currentStep, stagesArr) {
     const idx = stagesArr.findIndex(s => s.key === stageKey)
     const curIdx = stagesArr.findIndex(s => s.key === currentStep)
@@ -67,6 +86,7 @@ export default function ProjectWorkspacePage() {
     const [regenerating, setRegenerating] = useState(false)
 
     const esRefs = useRef({})
+    const [publishedLinks, setPublishedLinks] = useState([])
 
     const loadTracks = async () => {
         try {
@@ -186,6 +206,30 @@ export default function ProjectWorkspacePage() {
         }
     }
 
+    // Every hook must run on every render, regardless of loading/empty
+    // state — so `moment` and the Moment-3 published-links fetch live here,
+    // above the early returns below, not after them. getMoment() already
+    // handles an empty tracks array safely (returns 1).
+    const moment = getMoment(tracks)
+
+    useEffect(() => {
+        if (moment !== 3) return
+        (async () => {
+            const states = await Promise.all(
+                tracks.map(t => getTrackState(id, t.format).catch(() => null))
+            )
+            const links = []
+            states.forEach((s, i) => {
+                const format = tracks[i]?.format ?? ""
+                const platforms = s?.publish_data?.platforms ?? {}
+                Object.entries(platforms).forEach(([platform, url]) => {
+                    if (url) links.push({ platform, url, format })
+                })
+            })
+            setPublishedLinks(links)
+        })()
+    }, [moment, tracks.length, id])
+
     if (loading) return (
         <Shell>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "calc(100vh - 56px)", color: "#999", fontSize: "14px" }}>
@@ -207,9 +251,11 @@ export default function ProjectWorkspacePage() {
         </Shell>
     )
 
-    const moment = getMoment(tracks)
     const activeTrack = tracks.find(t => t.format === activeFormat)
-    const stages = activeFormat === "blog" ? BLOG_STAGES : VIDEO_STAGES
+    const stages = activeFormat === "blog" ? BLOG_STAGES
+        : activeFormat === "social" ? SOCIAL_STAGES
+        : activeFormat === "podcast" ? PODCAST_STAGES
+        : VIDEO_STAGES
 
     return (
         <Shell>
@@ -304,36 +350,66 @@ export default function ProjectWorkspacePage() {
                             <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", textTransform: "uppercase", color: "#999", marginBottom: "2px" }}>
                                 Publish
                             </div>
-                            {[
-                                { key: "youtube",   label: "YouTube",   hint: "video" },
-                                { key: "wordpress", label: "WordPress", hint: "blog"  },
-                            ].map(p => (
-                                <label key={p.key} style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }}>
-                                    <input
-                                        type="checkbox"
-                                        checked={!!publishPlatforms[p.key]}
-                                        onChange={e => setPublishPlatforms(prev => ({ ...prev, [p.key]: e.target.checked }))}
-                                        style={{ accentColor: "#3b82f6", width: "14px", height: "14px" }}
-                                    />
-                                    <span style={{ fontSize: "13px", fontWeight: "500", color: "#444" }}>{p.label}</span>
-                                    {p.hint && <span style={{ fontSize: "10px", color: "#aaa" }}>({p.hint})</span>}
-                                </label>
-                            ))}
-                            <div style={{ height: "4px" }} />
-                            <button
-                                onClick={handlePublish}
-                                disabled={publishing}
-                                style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700", color: "#fff", background: "#1a1a1a", border: "none", borderRadius: "8px", cursor: publishing ? "not-allowed" : "pointer", opacity: publishing ? 0.6 : 1 }}
-                            >
-                                {publishing ? "Publishing..." : "Publish now"}
-                            </button>
-                            <button
-                                disabled
-                                title="Scheduled publishing isn't built yet"
-                                style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "600", color: "#bbb", background: "#f7f7f7", border: "1px solid #ececec", borderRadius: "8px", cursor: "not-allowed" }}
-                            >
-                                Schedule (coming soon)
-                            </button>
+
+                            {/* Podcast track — download button, no platform checkbox */}
+                            {tracks.some(t => t.format === "podcast" && isReadyToPublish(t)) && (
+                                <a
+                                    href={trackState?.format === "podcast" && trackState?.audio_url ? trackState.audio_url : "#"}
+                                    download
+                                    style={{
+                                        display: "block",
+                                        width: "100%",
+                                        padding: "11px",
+                                        fontSize: "13px",
+                                        fontWeight: "700",
+                                        color: "#1a1a1a",
+                                        background: "#f3f3f3",
+                                        border: "1px solid #e5e5e5",
+                                        borderRadius: "8px",
+                                        textAlign: "center",
+                                        textDecoration: "none",
+                                        boxSizing: "border-box",
+                                    }}
+                                >
+                                    ⬇ Download Podcast MP3
+                                </a>
+                            )}
+
+                            {/* Video / blog platform checkboxes */}
+                            {tracks.some(t => (t.format === "video" || t.format === "blog" || t.format === "social") && isReadyToPublish(t)) && (
+                                <>
+                                    {[
+                                        { key: "youtube",   label: "YouTube",   hint: "video + shorts" },
+                                        { key: "wordpress", label: "WordPress", hint: "blog"  },
+                                    ].map(p => (
+                                        <label key={p.key} style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={!!publishPlatforms[p.key]}
+                                                onChange={e => setPublishPlatforms(prev => ({ ...prev, [p.key]: e.target.checked }))}
+                                                style={{ accentColor: "#3b82f6", width: "14px", height: "14px" }}
+                                            />
+                                            <span style={{ fontSize: "13px", fontWeight: "500", color: "#444" }}>{p.label}</span>
+                                            {p.hint && <span style={{ fontSize: "10px", color: "#aaa" }}>({p.hint})</span>}
+                                        </label>
+                                    ))}
+                                    <div style={{ height: "4px" }} />
+                                    <button
+                                        onClick={handlePublish}
+                                        disabled={publishing}
+                                        style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700", color: "#fff", background: "#1a1a1a", border: "none", borderRadius: "8px", cursor: publishing ? "not-allowed" : "pointer", opacity: publishing ? 0.6 : 1 }}
+                                    >
+                                        {publishing ? "Publishing..." : "Publish now"}
+                                    </button>
+                                    <button
+                                        disabled
+                                        title="Scheduled publishing isn't built yet"
+                                        style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "600", color: "#bbb", background: "#f7f7f7", border: "1px solid #ececec", borderRadius: "8px", cursor: "not-allowed" }}
+                                    >
+                                        Schedule (coming soon)
+                                    </button>
+                                </>
+                            )}
                         </div>
                     )}
 
@@ -343,14 +419,21 @@ export default function ProjectWorkspacePage() {
                             <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", textTransform: "uppercase", color: "#999", marginBottom: "2px" }}>
                                 Published
                             </div>
-                            {["YouTube", "WordPress"]
-                                .filter(p => tracks.some(t => (p === "YouTube" ? t.format === "video" : t.format === "blog")))
-                                .map(p => (
-                                    <div key={p} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#3b82f6" }}>
-                                        <span>{p === "YouTube" ? "▶" : "✍"}</span>
-                                        <span>{p} ↗</span>
-                                    </div>
-                                ))}
+                            {publishedLinks.map(({ platform, url, format }) => (
+                                <a
+                                    key={`${format}-${platform}`}
+                                    href={url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#3b82f6", textDecoration: "none" }}
+                                >
+                                    <span>{platform === "youtube" ? "▶" : platform === "wordpress" ? "✍" : "↗"}</span>
+                                    <span style={{ textTransform: "capitalize" }}>{platform}{format === "social" ? " (Shorts)" : ""} ↗</span>
+                                </a>
+                            ))}
+                            {publishedLinks.length === 0 && (
+                                <div style={{ fontSize: "12px", color: "#bbb" }}>No platform was connected, so nothing was actually posted.</div>
+                            )}
                         </div>
                     )}
 
@@ -484,8 +567,12 @@ export default function ProjectWorkspacePage() {
                             <div>
                                 <div style={{ fontSize: "20px", fontWeight: "700", color: "#1a1a1a", marginBottom: "8px" }}>Published successfully</div>
                                 <div style={{ fontSize: "13px", color: "#999" }}>
-                                    {tracks.filter(t => t.format === "video").length > 0 && "Video on YouTube"}
-                                    {tracks.filter(t => t.format === "blog").length > 0 && " · Blog on WordPress"}
+                                    {[
+                                        tracks.some(t => t.format === "video") && "Video on YouTube",
+                                        tracks.some(t => t.format === "social") && "Shorts on YouTube",
+                                        tracks.some(t => t.format === "blog") && "Blog on WordPress",
+                                        tracks.some(t => t.format === "podcast") && "Podcast MP3 ready",
+                                    ].filter(Boolean).join(" · ")}
                                 </div>
                             </div>
                             <button
@@ -530,6 +617,91 @@ function TrackOutput({ state, format }) {
         if (state.script) return (
             <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555", whiteSpace: "pre-wrap", fontFamily: "monospace" }}>
                 {state.script.slice(0, 600)}{state.script.length > 600 ? "..." : ""}
+            </div>
+        )
+        if (state.research) return (
+            <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555" }}>
+                {state.research.slice(0, 500)}{state.research.length > 500 ? "..." : ""}
+            </div>
+        )
+    }
+
+    if (format === "social") {
+        if (state.video_url) return (
+            <div>
+                <video
+                    controls
+                    src={state.video_url}
+                    style={{ width: "220px", aspectRatio: "9/16", borderRadius: "14px", background: "#000", display: "block", margin: "0 auto" }}
+                />
+                <div style={{ marginTop: "10px", fontSize: "12.5px", color: "#999", textAlign: "center" }}>
+                    {state.topic} · {state.duration}s · 9:16 · centered captions
+                </div>
+            </div>
+        )
+        if (state.image_urls?.length > 0) return (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: "8px" }}>
+                {state.image_urls.map((img, i) => (
+                    <div key={i} style={{ aspectRatio: "9/16", borderRadius: "6px", overflow: "hidden", background: "#f3f3f3", border: "1px solid #eaeaea" }}>
+                        <img src={img.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    </div>
+                ))}
+            </div>
+        )
+        if (state.script) return (
+            <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555", whiteSpace: "pre-wrap", fontFamily: "monospace" }}>
+                {state.script}
+            </div>
+        )
+        if (state.research) return (
+            <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555" }}>
+                {state.research.slice(0, 500)}{state.research.length > 500 ? "..." : ""}
+            </div>
+        )
+    }
+
+    if (format === "podcast") {
+        if (state.audio_url) return (
+            <div>
+                <audio controls src={state.audio_url} style={{ width: "100%", marginBottom: "16px" }} />
+                {state.episode_title && (
+                    <div style={{ fontSize: "15px", fontWeight: "700", color: "#1a1a1a", marginBottom: "4px" }}>{state.episode_title}</div>
+                )}
+                {state.episode_description && (
+                    <div style={{ fontSize: "13px", color: "#888", marginBottom: "14px" }}>{state.episode_description}</div>
+                )}
+                {state.script?.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "260px", overflowY: "auto" }}>
+                        {state.script.map((turn, i) => (
+                            <div key={i} style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+                                <span style={{
+                                    flexShrink: 0, width: "22px", height: "22px", borderRadius: "50%",
+                                    background: turn.host === "A" ? "rgb(12,12,12)" : "#e5e5e5",
+                                    color: turn.host === "A" ? "#fff" : "#555",
+                                    fontSize: "10px", fontWeight: "700",
+                                    display: "flex", alignItems: "center", justifyContent: "center",
+                                }}>{turn.host}</span>
+                                <span style={{ fontSize: "13px", color: "#444", lineHeight: 1.6 }}>{turn.line}</span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        )
+        if (state.script?.length > 0) return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "320px", overflowY: "auto" }}>
+                {state.script.map((turn, i) => (
+                    <div key={i} style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+                        <span style={{
+                            flexShrink: 0, width: "22px", height: "22px", borderRadius: "50%",
+                            background: turn.host === "A" ? "rgb(12,12,12)" : "#e5e5e5",
+                            color: turn.host === "A" ? "#fff" : "#555",
+                            fontSize: "10px", fontWeight: "700",
+                            display: "flex", alignItems: "center", justifyContent: "center",
+                        }}>{turn.host}</span>
+                        <span style={{ fontSize: "13px", color: "#444", lineHeight: 1.6 }}>{turn.line}</span>
+                    </div>
+                ))}
             </div>
         )
         if (state.research) return (

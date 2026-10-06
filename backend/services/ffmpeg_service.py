@@ -45,3 +45,30 @@ class FFmpegService:
             command,
             check=True
         )
+
+    @staticmethod
+    def convert_to_mp3(input_wav, output_mp3, bitrate="192k"):
+        """
+        Piper TTS outputs .wav; podcast platforms (and most podcast apps)
+        expect .mp3. Plain format conversion, no re-encoding tricks needed.
+        """
+        command = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(input_wav),
+            "-codec:a",
+            "libmp3lame",
+            "-b:a",
+            bitrate,
+            str(output_mp3),
+        ]
+
+        print("\nFFMPEG COMMAND:")
+        print(command)
+        print()
+
+        subprocess.run(
+            command,
+            check=True
+        )

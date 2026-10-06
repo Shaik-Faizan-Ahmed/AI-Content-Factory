@@ -49,12 +49,27 @@ class PublishService:
 
             thumbnail_path = state.thumbnail_paths[0] if state.thumbnail_paths else ""
 
+            seo_data = dict(state.seo_data or {})
+            # Shorts/Reels-style tracks (caption_style == "centered") tag
+            # #Shorts into the title/description. YouTube has no separate
+            # Shorts upload endpoint -- the same videos().insert() call
+            # below handles both; YouTube auto-classifies a vertical,
+            # short-duration upload as a Short, and #Shorts makes that
+            # classification reliable rather than left to inference.
+            if getattr(state, "caption_style", "") == "centered":
+                title = seo_data.get("title", "")
+                if "#shorts" not in title.lower():
+                    seo_data["title"] = f"{title} #Shorts".strip()
+                description = seo_data.get("description", "")
+                if "#shorts" not in description.lower():
+                    seo_data["description"] = f"{description}\n\n#Shorts".strip()
+
             url = YouTubeUploadService.upload(
                 access_token   = conn.access_token,
                 refresh_token  = conn.refresh_token,
                 video_path     = state.video_path,
                 thumbnail_path = thumbnail_path,
-                seo_data       = state.seo_data or {},
+                seo_data       = seo_data,
             )
             print(f"YouTube upload successful: {url}")
             return url

@@ -53,7 +53,7 @@ Status legend: `[x]` done · `[~]` partially done / needs fixing · `[ ]` not st
 ## 5. Content Formats
 - [x] Video (full pipeline — Research → CIG → Script → Scenes → Images → Voice → Subtitles → Video → Thumbnails → SEO → Publish)
 - [x] Blog Post — full pipeline: `blog_content` → `blog_seo` (slug, focus keyword, OG tags, schema markup — deterministic, no extra AI call) → `blog_images` (cover image via same SerpAPI/AI fallback chain as video) → `blog_publishing` (WordPress: media upload, tag resolution, post creation). Independent `blog_state.json` per project, review-mode `awaiting_publish` checkpoint mirrors video's.
-- [ ] Social Media Posts (Twitter/X, LinkedIn, Instagram captions)
+- [x] Social Media Shorts/Reels — vertical (9:16), centered/bold burned-in captions, YouTube-published with #Shorts tag. Reuses the Video pipeline's own agents (Script/ScenePlanner/Image/Voice/Subtitle/Video/Thumbnail/SEO/Publish) unmodified via a drop-in `SocialTrackState`, forced to duration=30 + aspect_ratio="9:16" + caption_style="centered". Not yet live-tested end-to-end against a real YouTube upload.
 - [ ] Newsletter
 - [ ] Podcast (audio-only pipeline)
 - [ ] Presentation / Slide Deck
@@ -72,7 +72,7 @@ Status legend: `[x]` done · `[~]` partially done / needs fixing · `[ ]` not st
 - [x] `GET /projects/:id/tracks/:format/state` — per-track state
 - [x] `POST /projects/:id/tracks/:format/continue` — per-track stage continuation
 - [x] `POST /projects/:id/tracks/:format/regenerate` — per-track stage regeneration
-- [ ] `POST /projects/:id/add-format` — add new format to existing project (reuses existing research/CIG, skips shared stages)
+- [x] `POST /projects/:id/tracks` (add-format) — add new format to existing project (reuses existing research/CIG, skips shared stages). Supports blog, social, and video (video added most recently — freezes topic/language/mode/ai_model/research/CIG from the existing project, only asks for video-specific settings via `/generate/video`). Implemented, fixed two real bugs found during live testing (see Known Issues), **not yet re-tested live since the latest fix** — user plans to retest.
 - [ ] Shared-stage regeneration (re-run research/CIG and propagate to all tracks)
 
 ---
@@ -182,7 +182,7 @@ Status legend: `[x]` done · `[~]` partially done / needs fixing · `[ ]` not st
 - [x] Generate Page (`/generate`) — multi-format picker, shared settings, format checkboxes, live preview card. State lifted into `ProjectConfigContext` (shared across `/generate` and `/generate/video` so settings survive navigating back and forth)
 - [x] Generate → Video Settings (`/generate/video`) — dedicated format-settings page: script mode (auto/custom), duration slider, image source (AI/real), visual style picker (8 styles with preview thumbnails), voice picker with live preview playback (`/voice/preview/:voice`), subtitles toggle, aspect ratio picker, live mock preview panel
 - [~] Generate → Blog Settings — no dedicated page; "Configure" button intentionally not shown for Blog since `BlogCompilerService.build()` has no tone/length/format/image params to configure yet (see section 5 gap below) — avoids a dead link to a non-existent `/generate/blog` route
-- [x] Project Workspace (`/projects/:id/workspace`) — multi-track sidebar, live per-stage detail (video + blog stage lists), Moment 1/2/3 states, publish panel (YouTube + WordPress), correctly unblocks paused review-mode pipelines via `continueProject`/`continueTrack`
+- [x] Project Workspace (`/projects/:id/workspace`) — multi-track sidebar, live per-stage detail (video + blog + social stage lists), Moment 1/2/3 states, publish panel (YouTube + WordPress), correctly unblocks paused review-mode pipelines via `continueProject`/`continueTrack`, Regenerate-stage button wired up (shows error + lets user retry a `stage_failed` track in place)
 - [x] Project Details (`/projects/:id`) — white theme, format output viewer (video player / blog article with cover image, tags, SEO panel), merged real publish-data across tracks, re-publish (video + blog), download all, blog Copy Markdown / Download HTML / Copy URL
 - [x] Settings Page (`/settings`) — YouTube OAuth connect/disconnect, WordPress Application Password connect/disconnect
 
@@ -204,7 +204,7 @@ Status legend: `[x]` done · `[~]` partially done / needs fixing · `[ ]` not st
 | 2 | Celery + Redis + SSE | ✅ Complete |
 | 3 | RAG (web retrieval + citations) | ✅ Complete (accuracy fix landed, not yet live-verified — see Known Issues) |
 | 4 | Content Intent Graph + Blog compiler + Multi-format architecture | ✅ Complete |
-| 5 | Remaining formats (Social, Newsletter, Podcast, Presentation) + multi-language | ⬜ Not started |
+| 5 | Remaining formats (Social, Newsletter, Podcast, Presentation) + multi-language | ✅ Social done; Newsletter/Podcast/Presentation + multi-language not started |
 | 6 | Brand Profile, persona targeting, remaining publishers (Instagram, LinkedIn, etc.) | ⬜ Not started |
 | 7 | Analytics, feedback loop, content calendar | ⬜ Not started |
 | 8 | Settings polish, audit/explainability, REST API docs, academic writeup | ⬜ Not started |
@@ -244,22 +244,25 @@ Built entirely from reading WordPress REST API documentation/patterns (Applicati
 ### Blog Markdown→HTML conversion is simplified
 The "Download HTML" action on Page 2 and the WordPress publish step (`markdown` PyPI package server-side) both convert `blog_content.body` from Markdown. The frontend's `simpleMarkdownToHtml()` (Page 2 download button) is a lightweight hand-rolled converter — headers, bold, italic, paragraphs only, not a full CommonMark implementation. Good enough for `BlogAgent`'s actual output shape, but won't handle nested lists, tables, or code blocks if the AI ever produces them.
 
-### Aspect ratio selected but not sent to backend (found during audit)
-`/generate/video` has a working aspect-ratio picker (16:9, 9:16, 1:1, 4:5) that saves into `ProjectConfigContext.videoSettings.aspectRatio`. However `GenerateProjectPage.handleGenerate()`'s payload to `POST /projects` never includes it, and `CreateProjectRequest` (backend schema) has no `aspect_ratio` field to receive it even if it were sent. The picker works, the value is stored client-side, but it never reaches the pipeline — every video generates at whatever the image/video agents default to regardless of what's selected.
+### Aspect ratio selected but not sent to backend (audited, found already fixed)
+Re-checked while building the Social format: `CreateProjectRequest` already has `aspect_ratio: str = "16:9"`, `create_project()` already passes it into `ProjectState`, and `GenerateProjectPage.handleGenerate()`'s payload already includes `aspect_ratio: vs.aspectRatio`. This item as originally written is stale — the wiring described as missing is actually present. Leaving this note rather than deleting it so nobody re-"fixes" it blind; if a vertical video still comes out 16:9, the bug is elsewhere (worth re-verifying live, since this was corrected by inspection, not by a live test run).
+
+### Subtitle burn-in to video (checklist said not started — also found already done)
+Section 7 above still says "[ ] Subtitle burn-in to video", but `FFmpegService.burn_subtitles()` exists and `VideoAgent` already calls it whenever `state.subtitles` is set. What was actually missing (and has now been added for the Social format) was *styled* centered/bold captions — the existing burn-in only ever produced small default-style captions at the bottom of frame via plain `.srt`. `SubtitleService.build_ass_content()` + `SubtitleAgent`'s `caption_style == "centered"` branch now produce a bold, centered `.ass` alternative; `VideoAgent` was changed to burn whichever file `state.subtitle_path` actually points to instead of a hardcoded `subtitles.srt` path, so this works for both the plain Video track (unaffected, still `.srt`) and the new Social track (`.ass`).
 
 ---
 
 ## Next Up — Immediate
 
-**Before anything else:** live-test the WordPress connection end to end (Settings → connect → generate a blog project → confirm it lands as a real post). Nothing about the blog publishing path has been run against a real server yet.
+Two things are implemented but genuinely untested live, both by user's own choice to test later rather than right now:
+1. **Add-format for video** — `POST /projects/:id/tracks` now supports adding video to an existing blog/social project. Two real bugs were found and fixed while building this (see Known Issues: "Add-format (video) — two bugs found live, fixed"), but the flow hasn't been successfully re-tested end-to-end since the second fix landed.
+2. **WordPress live connection** — Settings → connect → generate a blog project → confirm it lands as a real post. Nothing about the blog publishing path has been run against a real server yet.
 
 ## Backlog — Not Yet Started
 
 Surfaced while building out the Blog format; parking here rather than building speculatively.
 
 - **Blog inline images** — plan called for 1-2 inline images for major sections beyond the cover image; not built, `BlogImagesService` only generates the cover.
-- **Regenerate-stage UI for the workspace** — backend already supports regenerating any individual stage for both video and blog (`regenerateTrackStage`/`regenerateStage` functions exist in `projectService.js`), but no button/UI in `ProjectWorkspacePage.jsx` calls them yet — imported but unused.
-- **`POST /projects/:id/add-format`** — the "+ Add format" button in the workspace and Page 2 both navigate to `/generate?project_id=X&mode=add_format`, but there's no backend endpoint to actually attach a new format track to an existing project yet (still section 6's open item).
 - **Scheduled publishing** — "Schedule" button is present but disabled with a "coming soon" label; no backend, no date/time picker.
 - **WordPress friction vs. YouTube** — flagged in conversation: unlike YouTube's OAuth (any user just clicks "Allow"), WordPress requires the user to already run their own self-hosted WordPress site and manually generate an Application Password. This is inherent to WordPress's decentralized architecture, not fixable in code. Open product question: keep WordPress as the default/required blog destination, or make it an optional power-user connection with a lower-friction default (e.g. "Download as Markdown/HTML")?
 

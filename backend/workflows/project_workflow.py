@@ -1,6 +1,8 @@
 from dataclasses import asdict
 from models.project_state import ProjectState
 from models.blog_track_state import BlogTrackState
+from models.social_track_state import SocialTrackState
+from models.podcast_track_state import PodcastTrackState
 from agents.research_agent import ResearchAgent
 from agents.cig_agent import CIGAgent
 from services.project_status_service import ProjectStatusService
@@ -79,13 +81,59 @@ class ProjectWorkflow:
             content_intent_graph=state.content_intent_graph,
         )
 
+    @staticmethod
+    def build_social_track_state(state: ProjectState) -> SocialTrackState:
+        """
+        project_id is deliberately namespaced (not the real project's id) --
+        see SocialTrackState's own docstring for why: it keeps the reused
+        Video agents' storage paths and internal status calls from
+        colliding with the real Video track running on the same project.
+        parent_project_id carries the real id for everything this track's
+        own workflow/routes need to look it up by.
+        """
+        return SocialTrackState(
+            project_id=f"{state.project_id}__social",
+            parent_project_id=state.project_id,
+            topic=state.topic,
+            language=state.language,
+            mode=state.mode,
+            user_id=state.user_id,
+            ai_model=state.ai_model,
+            research=state.research,
+            sources=state.sources,
+            content_intent_graph=state.content_intent_graph,
+            voice=state.voice,
+            video_type=state.video_type,
+            style=state.style,
+            image_source=state.image_source,
+            # duration, aspect_ratio, caption_style, subtitles stay at
+            # SocialTrackState's own forced defaults (30s, 9:16, centered).
+        )
+
+    @staticmethod
+    def build_podcast_track_state(state: ProjectState) -> PodcastTrackState:
+        return PodcastTrackState(
+            project_id=state.project_id,
+            topic=state.topic,
+            language=state.language,
+            mode=state.mode,
+            user_id=state.user_id,
+            ai_model=state.ai_model,
+            research=state.research,
+            sources=state.sources,
+            content_intent_graph=state.content_intent_graph,
+            # duration defaults to 300s (5 min); voice defaults from state
+            host_a_voice=state.voice if state.voice else "narrator",
+            host_b_voice="energetic",
+        )
+
     def run(self, state: ProjectState, formats: list):
         """
         Runs the shared stage, then dispatches one Celery task per format.
         Imports the task module locally to avoid a circular import between
         workflows/ and tasks/ (tasks/pipeline_tasks.py imports this module).
         """
-        from tasks.pipeline_tasks import run_video_track_task, run_blog_track_task
+        from tasks.pipeline_tasks import run_video_track_task, run_blog_track_task, run_social_track_task, run_podcast_track_task
 
         # Create all track rows immediately so the frontend workspace page
         # exits the "Setting up your project" screen as soon as the project
@@ -113,5 +161,13 @@ class ProjectWorkflow:
         if "blog" in formats:
             blog_state = ProjectWorkflow.build_blog_track_state(state)
             run_blog_track_task.delay(asdict(blog_state))
+
+        if "social" in formats:
+            social_state = ProjectWorkflow.build_social_track_state(state)
+            run_social_track_task.delay(asdict(social_state))
+
+        if "podcast" in formats:
+            podcast_state = ProjectWorkflow.build_podcast_track_state(state)
+            run_podcast_track_task.delay(asdict(podcast_state))
 
         return state

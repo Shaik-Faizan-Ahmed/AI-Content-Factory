@@ -40,6 +40,22 @@ class SubtitleAgent:
             )
         )
 
+        # Shorts/Reels-style tracks (caption_style == "centered") burn in
+        # bold, centered captions instead of plain bottom-of-frame ones.
+        # Reuses the exact same per-scene timing below -- just emitted as
+        # an .ass file instead of .srt, since ffmpeg's `subtitles` filter
+        # auto-applies ASS style tags (position, size, weight) when given
+        # one. ProjectState never sets caption_style, so getattr's default
+        # keeps the existing Video pipeline byte-for-byte unchanged.
+        if getattr(state, "caption_style", "default") == "centered":
+            ass_path = subtitle_dir / "captions.ass"
+            ass_content = SubtitleService.build_ass_content(state.scene_plan)
+            with open(ass_path, "w", encoding="utf-8") as f:
+                f.write(ass_content)
+            state.subtitle_path = str(ass_path)
+            print(f"Centered ASS captions saved: {ass_path}")
+            return state
+
         subtitle_path = (
             subtitle_dir
             /

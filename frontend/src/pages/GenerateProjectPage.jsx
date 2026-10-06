@@ -1,14 +1,15 @@
-import { useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useState, useEffect } from "react"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import Navbar from "../components/Navbar"
-import { createProject } from "../services/projectService"
+import { createProject, addFormatToProject, getProject } from "../services/projectService"
 import { useProjectConfig } from "../context/ProjectConfigContext"
 
 const FORMATS = [
-    { key: "video", label: "Video", sub: "YouTube, TikTok, Reels", icon: "▶", available: true },
-    { key: "blog",  label: "Blog",  sub: "Articles, Medium, WordPress", icon: "✍", available: true },
-    { key: "presentation", label: "Presentation", sub: "Slides", icon: "▣", available: false },
-    { key: "social",       label: "Social",       sub: "Captions, threads", icon: "◈", available: false },
+    { key: "video",    label: "Video",    sub: "YouTube, TikTok, Reels",         icon: "▶", available: true  },
+    { key: "blog",     label: "Blog",     sub: "Articles, Medium, WordPress",    icon: "✍", available: true  },
+    { key: "podcast",  label: "Podcast",  sub: "Spotify, RSS, MP3 download",     icon: "🎙", available: true  },
+    { key: "social",   label: "Social",   sub: "YouTube Shorts, Reels",          icon: "◈", available: true  },
+    { key: "presentation", label: "Presentation", sub: "Slides",               icon: "▣", available: false },
 ]
 
 const SCRIPT_TYPES = [
@@ -68,10 +69,33 @@ function Select({ value, onChange, options }) {
 
 export default function GenerateProjectPage() {
     const navigate = useNavigate()
+    const [searchParams] = useSearchParams()
     const { config, updateConfig } = useProjectConfig()
+
+    const addFormatMode = searchParams.get("mode") === "add_format" || config.addFormatMode
+    const targetProjectId = searchParams.get("project_id") || config.targetProjectId
 
     const [generating, setGenerating] = useState(false)
     const [error, setError] = useState("")
+    const [existingFormats, setExistingFormats] = useState([])
+
+    // In add_format mode, fetch the project's existing formats so we can
+    // grey out what's already there and pre-select only the new ones.
+    // Also persist addFormatMode/targetProjectId/topic into context, since
+    // /generate/video has no query string of its own to read this from.
+    useEffect(() => {
+        if (!addFormatMode || !targetProjectId) return
+        updateConfig({ addFormatMode: true, targetProjectId })
+        getProject(targetProjectId)
+            .then(p => {
+                const fmt = p.formats || ["video"]
+                setExistingFormats(fmt)
+                // Pre-select only formats not already on the project
+                const available = FORMATS.filter(f => f.available && !fmt.includes(f.key)).map(f => f.key)
+                updateConfig({ topic: p.topic || "", formats: available.length > 0 ? [available[0]] : [] })
+            })
+            .catch(console.error)
+    }, [addFormatMode, targetProjectId])
 
     const topic           = config.topic
     const selectedFormats = config.formats
@@ -98,31 +122,53 @@ export default function GenerateProjectPage() {
     const outputs = selectedFormats.length
 
     const handleGenerate = async () => {
-        if (!topic.trim() || generating) return
+        if (generating) return
+        if (!addFormatMode && !topic.trim()) return
         setGenerating(true)
         setError("")
         try {
-            const vs = config.videoSettings
-            const payload = {
-                topic,
-                formats: selectedFormats,
-                mode,
-                video_type: scriptType,
-                ai_model: aiModel,
-                language: language.toLowerCase(),
-                duration: vs.duration,
-                voice: vs.voice,
-                style: vs.style,
-                subtitles: vs.subtitles,
-                image_source: vs.imageSource,
-                aspect_ratio: vs.aspectRatio,
-                custom_script: vs.customScript || null,
+            if (addFormatMode && targetProjectId) {
+                for (const fmt of selectedFormats) {
+                    if (fmt === "video") {
+                        const vs = config.videoSettings
+                        await addFormatToProject(targetProjectId, "video", {
+                            duration:      vs.duration,
+                            voice:         vs.voice,
+                            style:         vs.style,
+                            subtitles:     vs.subtitles,
+                            image_source:  vs.imageSource,
+                            aspect_ratio:  vs.aspectRatio,
+                            custom_script: vs.customScript || null,
+                            video_type:    vs.videoType,
+                        })
+                    } else {
+                        await addFormatToProject(targetProjectId, fmt)
+                    }
+                }
+                navigate(`/projects/${targetProjectId}/workspace`)
+            } else {
+                const vs = config.videoSettings
+                const payload = {
+                    topic,
+                    formats: selectedFormats,
+                    mode,
+                    video_type: scriptType,
+                    ai_model: aiModel,
+                    language: language.toLowerCase(),
+                    duration: vs.duration,
+                    voice: vs.voice,
+                    style: vs.style,
+                    subtitles: vs.subtitles,
+                    image_source: vs.imageSource,
+                    aspect_ratio: vs.aspectRatio,
+                    custom_script: vs.customScript || null,
+                }
+                const result = await createProject(payload)
+                navigate(`/projects/${result.project_id}/workspace`)
             }
-            const result = await createProject(payload)
-            navigate(`/projects/${result.project_id}/workspace`)
         } catch (err) {
             console.error(err)
-            setError(err?.response?.data?.detail ?? "Failed to create project. Is the backend running?")
+            setError(err?.response?.data?.detail ?? "Failed. Is the backend running?")
             setGenerating(false)
         }
     }
@@ -150,34 +196,46 @@ export default function GenerateProjectPage() {
                         {/* Topic */}
                         <div>
                             <Label>Topic</Label>
-                            <textarea
-                                value={topic}
-                                onChange={e => setTopic(e.target.value)}
-                                placeholder="What do you want to create?"
-                                rows={3}
-                                style={{
-                                    width: "100%",
-                                    boxSizing: "border-box",
-                                    padding: "12px 14px",
-                                    fontSize: "14px",
-                                    fontFamily: "inherit",
-                                    color: "#1a1a1a",
-                                    background: "#fff",
-                                    border: "1px solid #e5e5e5",
-                                    borderRadius: "8px",
-                                    resize: "vertical",
-                                    outline: "none",
-                                }}
-                            />
+                            {addFormatMode ? (
+                                <div style={{ width: "100%", boxSizing: "border-box", padding: "12px 14px", fontSize: "14px", color: topic.trim() ? "#1a1a1a" : "#bbb", background: "#f0f0f0", border: "1px solid #e5e5e5", borderRadius: "8px" }}>
+                                    {topic.trim() || "Loading..."}
+                                </div>
+                            ) : (
+                                <textarea
+                                    value={topic}
+                                    onChange={e => setTopic(e.target.value)}
+                                    placeholder="What do you want to create?"
+                                    rows={3}
+                                    style={{
+                                        width: "100%",
+                                        boxSizing: "border-box",
+                                        padding: "12px 14px",
+                                        fontSize: "14px",
+                                        fontFamily: "inherit",
+                                        color: "#1a1a1a",
+                                        background: "#fff",
+                                        border: "1px solid #e5e5e5",
+                                        borderRadius: "8px",
+                                        resize: "vertical",
+                                        outline: "none",
+                                    }}
+                                />
+                            )}
+                            {addFormatMode && (
+                                <p style={{ fontSize: "11px", color: "#999", margin: "6px 0 0 0" }}>
+                                    Reused from the existing project — topic can't be changed when adding a format.
+                                </p>
+                            )}
                         </div>
 
                         {/* Formats */}
                         <div>
-                            <Label>Formats</Label>
+                            <Label>{addFormatMode ? "Add Format" : "Formats"}</Label>
                             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                                 {FORMATS.map(f => {
+                                    const alreadyExists = addFormatMode && existingFormats.includes(f.key)
                                     const selected = selectedFormats.includes(f.key)
-                                    const disabled = !f.available
+                                    const disabled = !f.available || alreadyExists
                                     const isVideoConfigured = f.key === "video" && config.videoSettings.configured
                                     return (
                                         <div
@@ -248,16 +306,18 @@ export default function GenerateProjectPage() {
                             </div>
                         </div>
 
-                        {/* Shared Settings */}
-                        <div>
-                            <Label>Shared Settings</Label>
-                            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                                <Select value={mode} onChange={setMode} options={MODES} />
-                                <Select value={scriptType} onChange={setScriptType} options={SCRIPT_TYPES} />
-                                <Select value={aiModel} onChange={setAiModel} options={AI_MODELS} />
-                                <Select value={language} onChange={setLanguage} options={LANGUAGES.map(l => ({ value: l, label: l }))} />
+                        {/* Shared Settings — frozen/reused in add-format mode, hidden */}
+                        {!addFormatMode && (
+                            <div>
+                                <Label>Shared Settings</Label>
+                                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                                    <Select value={mode} onChange={setMode} options={MODES} />
+                                    <Select value={scriptType} onChange={setScriptType} options={SCRIPT_TYPES} />
+                                    <Select value={aiModel} onChange={setAiModel} options={AI_MODELS} />
+                                    <Select value={language} onChange={setLanguage} options={LANGUAGES.map(l => ({ value: l, label: l }))} />
+                                </div>
                             </div>
-                        </div>
+                        )}
 
                     </div>
 
@@ -270,21 +330,31 @@ export default function GenerateProjectPage() {
                         )}
                         <button
                             onClick={handleGenerate}
-                            disabled={!topic.trim() || generating}
+                            disabled={
+                                generating ||
+                                (!addFormatMode && !topic.trim()) ||
+                                (addFormatMode && selectedFormats.length === 0) ||
+                                (addFormatMode && selectedFormats.includes("video") && !config.videoSettings.configured)
+                            }
                             style={{
                                 width: "100%",
                                 padding: "13px",
                                 fontSize: "14px",
                                 fontWeight: "700",
                                 color: "#fff",
-                                background: !topic.trim() || generating ? "#ccc" : "#1a1a1a",
+                                background: (generating || (!addFormatMode && !topic.trim()) || (addFormatMode && selectedFormats.length === 0)) ? "#ccc" : "#1a1a1a",
                                 border: "none",
                                 borderRadius: "8px",
-                                cursor: !topic.trim() || generating ? "not-allowed" : "pointer",
+                                cursor: (generating || (!addFormatMode && !topic.trim())) ? "not-allowed" : "pointer",
                             }}
                         >
-                            {generating ? "Generating..." : "Generate project"}
+                            {generating ? (addFormatMode ? "Adding..." : "Generating...") : (addFormatMode ? "Add format" : "Generate project")}
                         </button>
+                        {addFormatMode && selectedFormats.includes("video") && !config.videoSettings.configured && (
+                            <p style={{ fontSize: "11px", color: "#c0392b", margin: "8px 0 0 0" }}>
+                                Click "Configure" on Video above before adding it.
+                            </p>
+                        )}
                     </div>
                 </div>
 

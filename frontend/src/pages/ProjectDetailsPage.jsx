@@ -6,8 +6,8 @@ import {
     republishProject, republishTrack,
 } from "../services/projectService"
 
-const FORMAT_LABEL = { video: "Video", blog: "Blog", social: "Social", presentation: "Presentation" }
-const FORMAT_ICON  = { video: "▶", blog: "✍", social: "◈", presentation: "▣" }
+const FORMAT_LABEL = { video: "Video", blog: "Blog", podcast: "Podcast", social: "Social", presentation: "Presentation" }
+const FORMAT_ICON  = { video: "▶", blog: "✍", podcast: "🎙", social: "◈", presentation: "▣" }
 
 function isTrackDone(t) {
     return t.status === "completed" || t.status === "published"
@@ -60,6 +60,7 @@ export default function ProjectDetailsPage() {
             const jobs = []
             if (trackStates.video) jobs.push(republishProject(id, ["youtube"]))
             if (trackStates.blog)  jobs.push(republishTrack(id, "blog"))
+            if (trackStates.social) jobs.push(republishTrack(id, "social"))
 
             const results = await Promise.allSettled(jobs)
             const failures = results.filter(r => r.status === "rejected")
@@ -77,6 +78,7 @@ export default function ProjectDetailsPage() {
             const refreshed = {}
             if (trackStates.video) refreshed.video = await getTrackState(id, "video")
             if (trackStates.blog)  refreshed.blog  = await getTrackState(id, "blog")
+            if (trackStates.social) refreshed.social = await getTrackState(id, "social")
             setTrackStates(prev => ({ ...prev, ...refreshed }))
         } catch (e) {
             setRepublishResult({ success: false, error: e?.response?.data?.detail ?? "Re-publish failed." })
@@ -111,14 +113,17 @@ export default function ProjectDetailsPage() {
     const doneTracks       = tracks.filter(isTrackDone)
     const videoState       = trackStates.video
     const blogState        = trackStates.blog
+    const socialState      = trackStates.social
 
-    // Merge both tracks' real publish results — video's PublishService and
-    // blog's BlogPublishService each write their own publish_data.platforms
-    // map, so "published to" reflects whatever actually went out, not a
-    // guess about which platforms exist.
+    // Merge every track's real publish results -- video's PublishService,
+    // blog's BlogPublishService, and social's PublishService (reused from
+    // video, uploads to YouTube as a Short) each write their own
+    // publish_data.platforms map, so "published to" reflects whatever
+    // actually went out, not a guess about which platforms exist.
     const publishedEntries = [
         ...Object.entries(videoState?.publish_data?.platforms ?? {}),
         ...Object.entries(blogState?.publish_data?.platforms ?? {}),
+        ...Object.entries(socialState?.publish_data?.platforms ?? {}).map(([platform, url]) => [`${platform} (Shorts)`, url]),
     ].filter(([, url]) => !!url)
 
     const isPublished  = publishedEntries.length > 0
@@ -524,6 +529,97 @@ function FormatOutput({ format, state }) {
                         </div>
                     </div>
                 )}
+                </div>
+            </div>
+        )
+    }
+
+    if (format === "podcast") {
+        const mp3Url = state.audio_url
+        return (
+            <div>
+                <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
+                    {mp3Url && (
+                        <a
+                            href={mp3Url}
+                            download
+                            style={{ padding: "7px 14px", fontSize: "12.5px", fontWeight: "600", color: "#1a1a1a", background: "#f3f3f3", border: "1px solid #e5e5e5", borderRadius: "999px", textDecoration: "none" }}
+                        >
+                            ⬇ Download MP3
+                        </a>
+                    )}
+                </div>
+                <div style={{ background: "#fff", border: "1px solid #ececec", borderRadius: "14px", padding: "28px 32px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "16px", marginBottom: "20px" }}>
+                        <div style={{ width: "56px", height: "56px", borderRadius: "14px", background: "rgb(12,12,12)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "26px", flexShrink: 0 }}>
+                            🎙
+                        </div>
+                        <div>
+                            <div style={{ fontSize: "18px", fontWeight: "700", color: "#1a1a1a", lineHeight: 1.2 }}>
+                                {state.episode_title || state.topic}
+                            </div>
+                            {state.episode_description && (
+                                <div style={{ fontSize: "13px", color: "#888", marginTop: "4px" }}>
+                                    {state.episode_description}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {mp3Url ? (
+                        <audio
+                            controls
+                            src={mp3Url}
+                            style={{ width: "100%", marginBottom: "20px" }}
+                        />
+                    ) : (
+                        <div style={{ padding: "20px", background: "#f7f7f7", borderRadius: "10px", fontSize: "13px", color: "#aaa", marginBottom: "20px", textAlign: "center" }}>
+                            Audio not yet available
+                        </div>
+                    )}
+
+                    {state.script?.length > 0 && (
+                        <div>
+                            <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: "0.08em", textTransform: "uppercase", color: "#aaa", marginBottom: "12px" }}>Script</div>
+                            <div style={{ display: "flex", flexDirection: "column", gap: "10px", maxHeight: "320px", overflowY: "auto" }}>
+                                {state.script.map((turn, i) => (
+                                    <div key={i} style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+                                        <span style={{
+                                            flexShrink: 0,
+                                            width: "24px",
+                                            height: "24px",
+                                            borderRadius: "50%",
+                                            background: turn.host === "A" ? "rgb(12,12,12)" : "#e5e5e5",
+                                            color: turn.host === "A" ? "#fff" : "#555",
+                                            fontSize: "11px",
+                                            fontWeight: "700",
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                        }}>{turn.host}</span>
+                                        <span style={{ fontSize: "13.5px", color: "#333", lineHeight: 1.6 }}>{turn.line}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </div>
+        )
+    }
+
+    if (format === "social") {
+        return (
+            <div style={{ background: "#fff", border: "1px solid #ececec", borderRadius: "14px", padding: "24px", display: "flex", flexDirection: "column", alignItems: "center" }}>
+                {state.video_url ? (
+                    <video controls src={state.video_url} style={{ width: "260px", aspectRatio: "9/16", borderRadius: "14px", background: "#000" }} />
+                ) : (
+                    <div style={{ width: "260px", aspectRatio: "9/16", borderRadius: "14px", background: "#f0f0f0", display: "flex", alignItems: "center", justifyContent: "center", color: "#ccc", fontSize: "32px" }}>
+                        ▶
+                    </div>
+                )}
+                <div style={{ marginTop: "12px", fontSize: "13px", color: "#888", textAlign: "center" }}>
+                    {[state.topic, state.duration ? `${state.duration}s` : null, "9:16", "centered captions"].filter(Boolean).join(" · ")}
                 </div>
             </div>
         )

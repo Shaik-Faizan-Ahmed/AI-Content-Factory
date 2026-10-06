@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from moviepy import (
     ImageClip,
@@ -97,7 +98,12 @@ class VideoAgent:
             audio_codec="aac"
         )
 
-        subtitle_file = project_dir / "subtitles" / "subtitles.srt"
+        # Use whatever file SubtitleAgent actually wrote -- plain
+        # subtitles.srt for the normal Video pipeline, or captions.ass for
+        # a Shorts/Reels-style track (caption_style == "centered"). Falls
+        # back to the old hardcoded .srt path if subtitle_path was never
+        # set, for backward compatibility with any state saved before this.
+        subtitle_file = Path(state.subtitle_path) if state.subtitle_path else (project_dir / "subtitles" / "subtitles.srt")
 
         if state.subtitles and subtitle_file.exists():
             print("[VideoAgent] Burning subtitles...")
