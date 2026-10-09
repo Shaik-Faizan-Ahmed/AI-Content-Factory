@@ -111,7 +111,37 @@ class ProjectWorkflow:
         )
 
     @staticmethod
+    def normalize_podcast_settings(ps: dict | None) -> dict:
+        """
+        Single source of truth for turning raw /generate/podcast settings
+        into valid PodcastTrackState kwargs. Used both when a podcast is
+        created with the project and when it is added to an existing one.
+        """
+        ps = ps or {}
+        try:
+            num_hosts = int(ps.get("num_hosts", 2))
+        except (TypeError, ValueError):
+            num_hosts = 2
+        num_hosts = max(1, min(num_hosts, 3))
+
+        # host_voices: list from settings, padded/trimmed to match num_hosts
+        raw_voices = ps.get("host_voices") or []
+        default_voices = ["narrator", "energetic", "male"]
+        host_voices = [
+            (raw_voices[i] if i < len(raw_voices) else default_voices[i % len(default_voices)])
+            for i in range(num_hosts)
+        ]
+        return {
+            "duration":           ps.get("duration", 300),
+            "num_hosts":          num_hosts,
+            "host_voices":        host_voices,
+            "conversation_style": ps.get("conversation_style", "casual"),
+            "custom_script":      ps.get("custom_script") or None,
+        }
+
+    @staticmethod
     def build_podcast_track_state(state: ProjectState) -> PodcastTrackState:
+        settings = ProjectWorkflow.normalize_podcast_settings(state.podcast_settings)
         return PodcastTrackState(
             project_id=state.project_id,
             topic=state.topic,
@@ -122,9 +152,7 @@ class ProjectWorkflow:
             research=state.research,
             sources=state.sources,
             content_intent_graph=state.content_intent_graph,
-            # duration defaults to 300s (5 min); voice defaults from state
-            host_a_voice=state.voice if state.voice else "narrator",
-            host_b_voice="energetic",
+            **settings,
         )
 
     def run(self, state: ProjectState, formats: list):

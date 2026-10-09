@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 from services.storage_service import StorageService
 from models.podcast_track_state import PodcastTrackState
 
@@ -8,6 +9,10 @@ class PodcastFullStateService:
     Mirrors BlogFullStateService -- keyed by the real project id directly,
     same as PodcastTrackState.project_id itself (no parent-id split, since
     Podcast has no Video-agent-reuse collision risk the way Social does).
+
+    save() serialises every dataclass field via asdict(), so adding a field
+    to PodcastTrackState can never again be silently missed (or crash) here
+    the way a hand-written field whitelist did.
     """
 
     @staticmethod
@@ -18,36 +23,7 @@ class PodcastFullStateService:
     @staticmethod
     def save(state: PodcastTrackState):
         path = PodcastFullStateService._path(state.project_id)
-        data = {
-            "project_id":           state.project_id,
-            "topic":                state.topic,
-            "video_type":           state.video_type,
-            "duration":             state.duration,
-            "language":             state.language,
-            "mode":                 state.mode,
-            "user_id":              state.user_id,
-            "ai_model":             state.ai_model,
-            "image_source":         state.image_source,
-            "host_a_voice":         state.host_a_voice,
-            "host_b_voice":         state.host_b_voice,
-            "status":               state.status,
-            "current_step":         state.current_step,
-            "progress":             state.progress,
-            "research":             state.research,
-            "sources":              state.sources,
-            "content_intent_graph": state.content_intent_graph,
-            "script":               state.script,
-            "episode_title":        state.episode_title,
-            "episode_description":  state.episode_description,
-            "audio_segments":       state.audio_segments,
-            "audio_wav_path":       state.audio_wav_path,
-            "audio_path":           state.audio_path,
-            "mp3_path":             state.mp3_path,
-            "thumbnail_paths":      state.thumbnail_paths,
-            "seo_data":             state.seo_data,
-            "publish_data":         state.publish_data,
-            "last_error":           state.last_error,
-        }
+        data = asdict(state)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
 

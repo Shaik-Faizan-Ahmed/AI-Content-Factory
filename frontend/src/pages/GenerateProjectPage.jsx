@@ -141,6 +141,17 @@ export default function GenerateProjectPage() {
                             custom_script: vs.customScript || null,
                             video_type:    vs.videoType,
                         })
+                    } else if (fmt === "podcast") {
+                        const ps = config.podcastSettings
+                        await addFormatToProject(targetProjectId, "podcast", {
+                            podcast_settings: {
+                                num_hosts:          ps.numHosts,
+                                host_voices:        ps.hostVoices.slice(0, ps.numHosts),
+                                duration:           ps.duration,
+                                conversation_style: ps.conversationStyle,
+                                custom_script:      ps.customScript || null,
+                            },
+                        })
                     } else {
                         await addFormatToProject(targetProjectId, fmt)
                     }
@@ -148,6 +159,7 @@ export default function GenerateProjectPage() {
                 navigate(`/projects/${targetProjectId}/workspace`)
             } else {
                 const vs = config.videoSettings
+                const ps = config.podcastSettings
                 const payload = {
                     topic,
                     formats: selectedFormats,
@@ -162,6 +174,13 @@ export default function GenerateProjectPage() {
                     image_source: vs.imageSource,
                     aspect_ratio: vs.aspectRatio,
                     custom_script: vs.customScript || null,
+                    podcast_settings: selectedFormats.includes("podcast") ? {
+                        num_hosts:          ps.numHosts,
+                        host_voices:        ps.hostVoices.slice(0, ps.numHosts),
+                        duration:           ps.duration,
+                        conversation_style: ps.conversationStyle,
+                        custom_script:      ps.customScript || null,
+                    } : null,
                 }
                 const result = await createProject(payload)
                 navigate(`/projects/${result.project_id}/workspace`)
@@ -278,28 +297,44 @@ export default function GenerateProjectPage() {
                                                 <span style={{ fontSize: "10px", fontWeight: "700", color: "#bbb", letterSpacing: "0.06em" }}>SOON</span>
                                             )}
                                             {f.available && selected && f.key === "video" && (
-                                                <button
-                                                    onClick={e => { e.stopPropagation(); navigate("/generate/video") }}
-                                                    style={{
-                                                        padding: "4px 10px",
-                                                        fontSize: "11px",
-                                                        fontWeight: "600",
-                                                        color: isVideoConfigured ? "#16a34a" : "#1a1a1a",
-                                                        background: isVideoConfigured ? "rgba(22,163,74,0.08)" : "#f3f3f3",
-                                                        border: isVideoConfigured ? "1px solid rgba(22,163,74,0.35)" : "1px solid #e5e5e5",
-                                                        borderRadius: "6px",
-                                                        cursor: "pointer",
-                                                        whiteSpace: "nowrap",
-                                                    }}
-                                                >
-                                                    {isVideoConfigured ? "Configured ✓" : "Configure"}
-                                                </button>
+                                            <button
+                                            onClick={e => { e.stopPropagation(); navigate("/generate/video") }}
+                                            style={{
+                                            padding: "4px 10px",
+                                            fontSize: "11px",
+                                            fontWeight: "600",
+                                            color: isVideoConfigured ? "#16a34a" : "#1a1a1a",
+                                            background: isVideoConfigured ? "rgba(22,163,74,0.08)" : "#f3f3f3",
+                                            border: isVideoConfigured ? "1px solid rgba(22,163,74,0.35)" : "1px solid #e5e5e5",
+                                            borderRadius: "6px",
+                                            cursor: "pointer",
+                                            whiteSpace: "nowrap",
+                                            }}
+                                            >
+                                            {isVideoConfigured ? "Configured ✓" : "Configure"}
+                                            </button>
                                             )}
-                                            {/* Other formats (blog, etc.) have no format-specific settings
-                                                page yet — everything they need comes from Shared Settings —
-                                                so no "Configure" button is shown for them. Showing one here
-                                                previously linked to a /generate/{format} route that doesn't
-                                                exist in App.jsx, a dead link to a blank page. */}
+                                            {f.available && selected && f.key === "podcast" && (() => {
+                                            const isPodcastConfigured = config.podcastSettings.configured
+                                            return (
+                                                <button
+                                                    onClick={e => { e.stopPropagation(); navigate("/generate/podcast") }}
+                                                        style={{
+                                                            padding: "4px 10px",
+                                                            fontSize: "11px",
+                                                            fontWeight: "600",
+                                                            color: isPodcastConfigured ? "#16a34a" : "#1a1a1a",
+                                                            background: isPodcastConfigured ? "rgba(22,163,74,0.08)" : "#f3f3f3",
+                                                            border: isPodcastConfigured ? "1px solid rgba(22,163,74,0.35)" : "1px solid #e5e5e5",
+                                                            borderRadius: "6px",
+                                                            cursor: "pointer",
+                                                            whiteSpace: "nowrap",
+                                                        }}
+                                                    >
+                                                        {isPodcastConfigured ? "Configured ✓" : "Configure"}
+                                                    </button>
+                                                )
+                                            })()}
                                         </div>
                                     )
                                 })}
@@ -334,7 +369,8 @@ export default function GenerateProjectPage() {
                                 generating ||
                                 (!addFormatMode && !topic.trim()) ||
                                 (addFormatMode && selectedFormats.length === 0) ||
-                                (addFormatMode && selectedFormats.includes("video") && !config.videoSettings.configured)
+                                (addFormatMode && selectedFormats.includes("video") && !config.videoSettings.configured) ||
+                                (addFormatMode && selectedFormats.includes("podcast") && !config.podcastSettings.configured)
                             }
                             style={{
                                 width: "100%",
@@ -353,6 +389,11 @@ export default function GenerateProjectPage() {
                         {addFormatMode && selectedFormats.includes("video") && !config.videoSettings.configured && (
                             <p style={{ fontSize: "11px", color: "#c0392b", margin: "8px 0 0 0" }}>
                                 Click "Configure" on Video above before adding it.
+                            </p>
+                        )}
+                        {addFormatMode && selectedFormats.includes("podcast") && !config.podcastSettings.configured && (
+                            <p style={{ fontSize: "11px", color: "#c0392b", margin: "8px 0 0 0" }}>
+                                Click "Configure" on Podcast above before adding it.
                             </p>
                         )}
                     </div>

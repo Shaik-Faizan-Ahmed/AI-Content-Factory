@@ -29,12 +29,11 @@ class GeminiService:
     def generate(self, prompt: str, max_retries: int = 5) -> str:
         if self.available:
             try:
-                return self._generate_with_gemini(prompt, max_retries)
+                return self._generate_with_gemini(prompt, schema=None, max_retries=max_retries)
             except Exception as e:
                 print(f"Gemini (Cloud AI) failed: {e}. Falling back to Local AI (Ollama)...")
         else:
             print("Cloud AI unavailable — using Local AI (Ollama)...")
-
         try:
             return OllamaService().generate(prompt)
         except Exception as ollama_error:
@@ -43,13 +42,44 @@ class GeminiService:
                 f"Local AI error: {ollama_error}"
             )
 
-    def _generate_with_gemini(self, prompt: str, max_retries: int) -> str:
+    def generate_structured(self, prompt: str, schema: dict, max_retries: int = 5) -> str:
+        """
+        Schema-constrained generation via Gemini response_schema.
+        Falls back to OllamaService.generate_structured on failure.
+        """
+        if self.available:
+            try:
+                return self._generate_with_gemini(prompt, schema=schema, max_retries=max_retries)
+            except Exception as e:
+                print(f"Gemini structured generation failed: {e}. Falling back to Ollama...")
+        else:
+            print("Cloud AI unavailable — using Local AI (Ollama)...")
+        try:
+            return OllamaService().generate_structured(prompt, schema)
+        except Exception as ollama_error:
+            raise RuntimeError(
+                f"Both Cloud AI (Gemini) and Local AI (Ollama) structured generation failed. "
+                f"Last error: {ollama_error}"
+            )
+
+    def _generate_with_gemini(self, prompt: str, schema, max_retries: int) -> str:
+        from google.genai import types as genai_types
         for attempt in range(max_retries):
             try:
-                response = self.client.models.generate_content(
-                    model="gemini-2.0-flash",
-                    contents=prompt,
-                )
+                if schema is not None:
+                    response = self.client.models.generate_content(
+                        model="gemini-2.0-flash",
+                        contents=prompt,
+                        config=genai_types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=schema,
+                        ),
+                    )
+                else:
+                    response = self.client.models.generate_content(
+                        model="gemini-2.0-flash",
+                        contents=prompt,
+                    )
                 return response.text
             except genai_errors.ClientError as e:
                 if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):

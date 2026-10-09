@@ -37,3 +37,6 @@ class ProjectState:
     seo_data: dict = field(default_factory=dict)
     publish_data: dict = field(default_factory=dict)
     last_error: Optional[dict] = None
+    # Per-format settings passed through from /generate
+    # podcast_settings: {num_hosts, host_voices, duration, conversation_style, custom_script}
+    podcast_settings: Optional[dict] = None

@@ -17,3 +17,5 @@ class CreateProjectRequest(BaseModel):
     image_source: str = "ai"
     subtitles: bool = True
     aspect_ratio: str = "16:9"
+    # Podcast-specific settings — only present when "podcast" is in formats
+    podcast_settings: Optional[dict] = None

@@ -17,6 +17,7 @@ from services.publish_service import PublishService
 from services.blog_publish_service import BlogPublishService
 from services.format_track_service import FormatTrackService
 from services.project_status_service import ProjectStatusService
+from workflows.project_workflow import ProjectWorkflow
 from services.blog_full_state_service import BlogFullStateService
 from services.social_full_state_service import SocialFullStateService
 from services.podcast_full_state_service import PodcastFullStateService
@@ -102,6 +103,7 @@ def create_project(
         subtitles=request.subtitles,
         aspect_ratio=request.aspect_ratio,
         user_id=current_user.id,
+        podcast_settings=request.podcast_settings,
     )
     ProjectRegistryService.register_project(
         project_id=state.project_id,
@@ -314,6 +316,10 @@ class AddFormatRequest(BaseModel):
     aspect_ratio: str = "16:9"
     custom_script: str | None = None
     video_type: str = "educational"
+    # Podcast-specific settings — used only when format == "podcast".
+    # Same shape as CreateProjectRequest.podcast_settings:
+    # {num_hosts, host_voices, duration, conversation_style, custom_script}
+    podcast_settings: dict | None = None
 
 
 class TrackContinueRequest(BaseModel):
@@ -485,8 +491,8 @@ def add_format_track(
             research=state_data.get("research", ""),
             sources=state_data.get("sources", []),
             content_intent_graph=state_data.get("content_intent_graph", {}),
-            host_a_voice=state_data.get("voice", "narrator"),
-            host_b_voice="energetic",
+            # New-to-podcast fields, not frozen — collected via /generate/podcast
+            **ProjectWorkflow.normalize_podcast_settings(body.podcast_settings),
         )
         run_podcast_track_task.delay(asdict(podcast_state))
 
@@ -612,7 +618,10 @@ def regenerate_track_stage(
         state_data = PodcastFullStateService.load(project_id)
         if not state_data:
             raise HTTPException(status_code=404, detail="Podcast state not found")
-        valid_podcast_stages = {"podcast_script", "podcast_voice", "podcast_publishing"}
+        valid_podcast_stages = {
+            "podcast_script", "podcast_voice_generation", "podcast_audio_export",
+            "podcast_thumbnail_generation", "podcast_seo_generation", "podcast_publishing",
+        }
         if body.stage not in valid_podcast_stages:
             raise HTTPException(status_code=400, detail=f"Unknown podcast stage: {body.stage}")
         state = build_podcast_state(state_data)

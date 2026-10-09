@@ -52,12 +52,14 @@ class PodcastAudioService:
         self,
         project_id: str,
         script: list,
-        host_a_voice: str,
-        host_b_voice: str,
+        host_voices: list,
     ) -> tuple[list, str, str]:
         """
         Synthesise each dialogue turn into its own WAV file, then stitch
         them into a final WAV and MP3.
+
+        host_voices: list of voice names, one per host (1-indexed).
+          e.g. ["narrator", "energetic"] means host=1 → narrator, host=2 → energetic.
 
         Returns (segment_paths, wav_path, mp3_path).
         """
@@ -65,18 +67,20 @@ class PodcastAudioService:
         segments_dir = audio_dir / "segments"
         segments_dir.mkdir(parents=True, exist_ok=True)
 
-        voice_a = self._get_voice(host_a_voice)
-        voice_b = self._get_voice(host_b_voice)
+        # Pre-load all voices
+        voices = [self._get_voice(v) for v in host_voices]
 
         segment_paths = []
         for i, turn in enumerate(script):
-            host = turn.get("host", "A").upper()
+            # host is 1-indexed int
+            host_idx = int(turn.get("host", 1)) - 1
+            host_idx = max(0, min(host_idx, len(voices) - 1))
             line = ScriptCleaner.clean(turn.get("line", ""))
             if not line:
                 continue
 
-            voice = voice_a if host == "A" else voice_b
-            seg_path = segments_dir / f"turn_{i:04d}_{host}.wav"
+            voice = voices[host_idx]
+            seg_path = segments_dir / f"turn_{i:04d}_h{host_idx + 1}.wav"
 
             with wave.open(str(seg_path), "wb") as wav_file:
                 voice.synthesize_wav(line, wav_file)
@@ -85,11 +89,9 @@ class PodcastAudioService:
 
         print(f"[PodcastAudioService] Synthesised {len(segment_paths)} segments")
 
-        # Stitch segments → final WAV
         wav_path = str(audio_dir / "podcast.wav")
         self._stitch_wav(segment_paths, wav_path)
 
-        # Convert WAV → MP3
         mp3_path = str(audio_dir / "podcast.mp3")
         self._wav_to_mp3(wav_path, mp3_path)
 

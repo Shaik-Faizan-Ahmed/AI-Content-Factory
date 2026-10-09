@@ -17,7 +17,10 @@ class PodcastExportAgent:
         podcast_dir = StorageService.get_podcast_path(state.project_id)
         mp3_path = podcast_dir / "episode.mp3"
 
-        FFmpegService.convert_to_mp3(state.audio_path, mp3_path)
+        # Prefer the raw stitched WAV; fall back to audio_path (already an
+        # MP3 from PodcastVoiceAgent) so a missing WAV can't break export.
+        source = state.audio_wav_path or state.audio_path
+        FFmpegService.convert_to_mp3(source, mp3_path)
 
         state.mp3_path = str(mp3_path)
         print(f"[PodcastExportAgent] MP3 exported: {mp3_path}")

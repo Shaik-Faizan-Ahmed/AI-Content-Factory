@@ -19,14 +19,13 @@ class PodcastVoiceAgent:
 
         print(
             f"[PodcastVoiceAgent] Synthesising {len(state.script)} turns "
-            f"(Host A: {state.host_a_voice}, Host B: {state.host_b_voice})"
+            f"(voices: {', '.join(state.host_voices)})"
         )
 
         segment_paths, wav_path, mp3_path = self._audio_service.synthesise_dialogue(
             project_id=state.project_id,
             script=state.script,
-            host_a_voice=state.host_a_voice,
-            host_b_voice=state.host_b_voice,
+            host_voices=state.host_voices,
         )
 
         state.audio_segments = segment_paths

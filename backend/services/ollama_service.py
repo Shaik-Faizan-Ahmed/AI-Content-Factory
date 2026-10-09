@@ -36,17 +36,41 @@ class OllamaService:
         self.model = os.getenv("OLLAMA_MODEL", "llama3.1")
 
     def generate(self, prompt: str, timeout: int = 180) -> str:
+        return self._call(prompt, schema=None, timeout=timeout)
+
+    def generate_structured(self, prompt: str, schema: dict, timeout: int = 180) -> str:
+        """
+        Grammar-constrained generation via Ollama's native JSON-schema mode.
+        Passes `schema` to the `format` field of /api/generate, which triggers
+        token-level grammar-constrained decoding — the model is structurally
+        incapable of emitting output that violates the schema.
+        Falls back to plain generate() if the server returns a 400 (older
+        Ollama version that doesn't support the format field).
+        """
+        try:
+            return self._call(prompt, schema=schema, timeout=timeout)
+        except Exception as e:
+            if "400" in str(e) or "format" in str(e).lower():
+                print(f"[OllamaService] Schema mode unsupported, falling back to plain generate: {e}")
+                return self._call(prompt, schema=None, timeout=timeout)
+            raise
+
+    def _call(self, prompt: str, schema, timeout: int) -> str:
         url = f"{self.base_url}/api/generate"
 
-        payload = json.dumps({
+        body: dict = {
             "model": self.model,
             "prompt": prompt,
             "stream": False,
             "options": {
-                "num_predict": 4096,   # prevent truncation of long JSON outputs
-                "temperature": 0.3,    # lower temp = more consistent structured output
+                "num_predict": 4096,
+                "temperature": 0.3,
             },
-        }).encode("utf-8")
+        }
+        if schema is not None:
+            body["format"] = schema
+
+        payload = json.dumps(body).encode("utf-8")
 
         request = urllib.request.Request(
             url,
@@ -57,8 +81,7 @@ class OllamaService:
 
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
-                body = json.loads(response.read().decode("utf-8"))
-
+                body_resp = json.loads(response.read().decode("utf-8"))
         except urllib.error.URLError as e:
             raise ConnectionError(
                 f"Could not reach Ollama at {self.base_url}. "
@@ -67,11 +90,9 @@ class OllamaService:
                 f"Original error: {e}"
             )
 
-        text = (body.get("response") or "").strip()
-
+        text = (body_resp.get("response") or "").strip()
         if not text:
             raise ValueError("Ollama returned an empty response.")
-
         return text
 
     def is_reachable(self) -> bool:

@@ -17,6 +17,15 @@ const DEFAULT_VIDEO_SETTINGS = {
     configured:   false,
 }
 
+const DEFAULT_PODCAST_SETTINGS = {
+    numHosts:          2,
+    hostVoices:        ["narrator", "energetic"],
+    duration:          300,
+    conversationStyle: "casual",
+    customScript:      "",
+    configured:        false,
+}
+
 const DEFAULT_STATE = {
     topic:            "",
     formats:          ["video"],
@@ -25,11 +34,7 @@ const DEFAULT_STATE = {
     aiModel:          "cloud_ai",
     language:         "English",
     videoSettings:    DEFAULT_VIDEO_SETTINGS,
-    // Add-format mode: set once by GenerateProjectPage when it detects
-    // ?project_id=&mode=add_format in the URL. Kept in context (not just
-    // the URL) so GenerateVideoSettingsPage still knows it's in this mode
-    // after the /generate -> /generate/video navigation, which has no
-    // query string of its own.
+    podcastSettings:  DEFAULT_PODCAST_SETTINGS,
     addFormatMode:    false,
     targetProjectId:  null,
 }
@@ -48,10 +53,17 @@ export function ProjectConfigProvider({ children }) {
         }))
     }
 
+    const updatePodcastSettings = (patch) => {
+        setConfig((prev) => ({
+            ...prev,
+            podcastSettings: { ...prev.podcastSettings, ...patch, configured: true },
+        }))
+    }
+
     const resetConfig = () => setConfig(DEFAULT_STATE)
 
     return (
-        <ProjectConfigContext.Provider value={{ config, updateConfig, updateVideoSettings, resetConfig }}>
+        <ProjectConfigContext.Provider value={{ config, updateConfig, updateVideoSettings, updatePodcastSettings, resetConfig }}>
             {children}
         </ProjectConfigContext.Provider>
     )

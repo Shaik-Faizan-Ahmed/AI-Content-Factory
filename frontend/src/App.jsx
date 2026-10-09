@@ -7,7 +7,8 @@ import LoginPage                 from "./pages/LoginPage"
 import SignupPage                from "./pages/SignupPage"
 import DashboardPage             from "./pages/DashboardPage"
 import GenerateProjectPage       from "./pages/GenerateProjectPage"
-import GenerateVideoSettingsPage from "./pages/GenerateVideoSettingsPage"
+import GenerateVideoSettingsPage    from "./pages/GenerateVideoSettingsPage"
+import GeneratePodcastSettingsPage  from "./pages/GeneratePodcastSettingsPage"
 import ProjectWorkspacePage      from "./pages/ProjectWorkspacePage"
 import ProjectDetailsPage        from "./pages/ProjectDetailsPage"
 import ProjectsPage              from "./pages/ProjectsPage"
@@ -45,7 +46,8 @@ function AppRoutes() {
             {/* Generate flow — shares config state via ProjectConfigProvider */}
             <Route path="/generate" element={<GenerateFlowLayout />}>
                 <Route index  element={<GenerateProjectPage />} />
-                <Route path="video" element={<GenerateVideoSettingsPage />} />
+                <Route path="video"   element={<GenerateVideoSettingsPage />} />
+                <Route path="podcast" element={<GeneratePodcastSettingsPage />} />
             </Route>
 
             <Route path="/projects"  element={<ProtectedRoute><ProjectsPage /></ProtectedRoute>} />
