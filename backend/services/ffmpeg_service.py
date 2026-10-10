@@ -41,10 +41,10 @@ class FFmpegService:
         print(command)
         print()
 
-        subprocess.run(
-            command,
-            check=True
-        )
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode:
+            details = (result.stderr or result.stdout or "No FFmpeg diagnostic output.").strip()
+            raise RuntimeError(f"FFmpeg subtitle burn failed (exit {result.returncode}): {details[-4000:]}")
 
     @staticmethod
     def convert_to_mp3(input_wav, output_mp3, bitrate="192k"):

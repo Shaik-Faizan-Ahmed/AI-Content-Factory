@@ -9,6 +9,7 @@ from services.real_image_service import RealImageService, _clean_query
 from services.project_full_state_service import ProjectFullStateService
 from services.ai_service import AIService
 from services.aspect_ratio_service import AspectRatioService
+from services.brand_profile_service import BrandProfileService
 
 
 STYLE_PROMPTS = {
@@ -58,6 +59,14 @@ class ImageAgent:
         use_real     = getattr(state, "image_source", "ai") == "real"
         ai_model     = getattr(state, "ai_model", "cloud_ai")
         style_prompt = STYLE_PROMPTS.get(state.style.lower(), STYLE_PROMPTS["documentary"])
+        brand_format = "social" if hasattr(state, "parent_project_id") else "video"
+        brand_common = BrandProfileService.section(getattr(state, "brand_profile", {}), "common")
+        brand_specific = BrandProfileService.section(getattr(state, "brand_profile", {}), brand_format)
+        brand_visuals = "\n".join(filter(None, [
+            f"Brand visual direction: {brand_specific.get('visual_style') or brand_common.get('visual_style') or ''}",
+            f"Brand color palette: {brand_specific.get('brand_colors') or brand_common.get('brand_colors') or ''}",
+            f"Recurring visual motifs: {brand_specific.get('visual_motifs') or ''}",
+        ]))
         images_dir   = StorageService.get_images_path(state.project_id)
         image_paths  = []
 
@@ -88,7 +97,7 @@ class ImageAgent:
 
             if not success:
                 try:
-                    prompt = f"{style_prompt}\n\nScene: {visual_description}\n\n4k. Professional quality. No text. No watermark."
+                    prompt = f"{style_prompt}\n{brand_visuals}\n\nScene: {visual_description}\n\n4k. Professional quality. No text. No watermark."
                     ImageService.generate_image(prompt=prompt, output_path=image_path, width=target_w, height=target_h)
                     print(f"[ImageAgent] AI image saved: {image_path}")
                     success = True

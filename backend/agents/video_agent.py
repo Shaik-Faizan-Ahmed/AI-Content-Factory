@@ -1,4 +1,6 @@
 import json
+import os
+import uuid
 from pathlib import Path
 
 from moviepy import (
@@ -77,40 +79,70 @@ class VideoAgent:
         if not clips:
             raise ValueError("No image clips found — cannot assemble video.")
 
-        video = concatenate_videoclips(clips, method="compose")
-
         audio_path = project_dir / "audio" / "narration.wav"
         if not audio_path.exists():
             raise FileNotFoundError(f"Audio file not found: {audio_path}")
 
+        # MoviePy otherwise puts its AAC intermediate in the process working
+        # directory with a fixed basename (video_no_subsTEMP_MPY_wvf_snd.mp4).
+        # Separate Celery workers therefore collide even when rendering
+        # different project/format directories. Every artifact here is unique
+        # per render, including retries of the same project.
+        render_id = uuid.uuid4().hex
+        temp_video = video_dir / f"video_no_subs_{render_id}.mp4"
+        temp_audio = video_dir / f"moviepy_audio_{render_id}.m4a"
+        staged_final = video_dir / f"final_video_{render_id}.mp4"
+        final_video = video_dir / "final_video.mp4"
+
+        video = concatenate_videoclips(clips, method="compose")
         audio = AudioFileClip(str(audio_path))
         video = video.with_audio(audio)
 
-        temp_video  = video_dir / "video_no_subs.mp4"
-        final_video = video_dir / "final_video.mp4"
+        try:
+            print(f"[VideoAgent] Rendering video (render {render_id[:8]})...")
+            video.write_videofile(
+                str(temp_video),
+                fps=24,
+                codec="libx264",
+                audio_codec="aac",
+                temp_audiofile=str(temp_audio),
+            )
 
-        print("[VideoAgent] Rendering video...")
+            # Use whatever file SubtitleAgent actually wrote -- plain
+            # subtitles.srt for Video, or captions.ass for Shorts/Reels.
+            subtitle_file = Path(state.subtitle_path) if state.subtitle_path else (project_dir / "subtitles" / "subtitles.srt")
 
-        video.write_videofile(
-            str(temp_video),
-            fps=24,
-            codec="libx264",
-            audio_codec="aac"
-        )
+            if state.subtitles and subtitle_file.exists():
+                print("[VideoAgent] Burning subtitles...")
+                FFmpegService.burn_subtitles(temp_video, subtitle_file, staged_final)
+            else:
+                print("[VideoAgent] Subtitles disabled or unavailable — skipping.")
+                os.replace(temp_video, staged_final)
 
-        # Use whatever file SubtitleAgent actually wrote -- plain
-        # subtitles.srt for the normal Video pipeline, or captions.ass for
-        # a Shorts/Reels-style track (caption_style == "centered"). Falls
-        # back to the old hardcoded .srt path if subtitle_path was never
-        # set, for backward compatibility with any state saved before this.
-        subtitle_file = Path(state.subtitle_path) if state.subtitle_path else (project_dir / "subtitles" / "subtitles.srt")
-
-        if state.subtitles and subtitle_file.exists():
-            print("[VideoAgent] Burning subtitles...")
-            FFmpegService.burn_subtitles(temp_video, subtitle_file, final_video)
-        else:
-            print("[VideoAgent] Subtitles disabled — skipping.")
-            temp_video.replace(final_video)
+            # Publish only a complete render. A failed FFmpeg operation does
+            # not truncate another worker's final output.
+            os.replace(staged_final, final_video)
+        finally:
+            # MoviePy clips hold file handles on Windows; close all of them
+            # before cleanup so independent Celery renders do not lock files.
+            try:
+                video.close()
+            except Exception:
+                pass
+            try:
+                audio.close()
+            except Exception:
+                pass
+            for clip in clips:
+                try:
+                    clip.close()
+                except Exception:
+                    pass
+            for artifact in (temp_audio, temp_video, staged_final):
+                try:
+                    artifact.unlink(missing_ok=True)
+                except OSError as exc:
+                    print(f"[VideoAgent] Could not remove temporary render file {artifact.name}: {exc}")
 
         state.video_path = str(final_video)
 

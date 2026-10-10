@@ -14,6 +14,8 @@ import ProjectWorkspacePage      from "./pages/ProjectWorkspacePage"
 import ProjectDetailsPage        from "./pages/ProjectDetailsPage"
 import ProjectsPage              from "./pages/ProjectsPage"
 import SettingsPage              from "./pages/SettingsPage"
+import BrandProfilePage          from "./pages/BrandProfilePage"
+import { BrandProfileProvider } from "./context/BrandProfileContext"
 
 function ProtectedRoute({ children }) {
     const { user, loading } = useAuth()
@@ -60,6 +62,7 @@ function AppRoutes() {
             <Route path="/projects/:id" element={<ProtectedRoute><ProjectDetailsPage /></ProtectedRoute>} />
 
             <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
+            <Route path="/brand-profile" element={<ProtectedRoute><BrandProfilePage /></ProtectedRoute>} />
         </Routes>
     )
 }
@@ -68,7 +71,9 @@ function App() {
     return (
         <AuthProvider>
             <BrowserRouter>
-                <AppRoutes />
+                <BrandProfileProvider>
+                    <AppRoutes />
+                </BrandProfileProvider>
             </BrowserRouter>
         </AuthProvider>
     )

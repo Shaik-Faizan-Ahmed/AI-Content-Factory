@@ -52,6 +52,7 @@ class SocialTrackState:
     research: str = ""
     sources: list = field(default_factory=list)
     content_intent_graph: dict = field(default_factory=dict)
+    brand_profile: dict = field(default_factory=dict)
     script: str = ""
     scene_plan: list = field(default_factory=list)
     image_paths: list = field(default_factory=list)

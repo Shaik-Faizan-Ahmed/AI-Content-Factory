@@ -7,6 +7,7 @@ from PIL import Image
 from services.storage_service import StorageService
 from services.real_image_service import RealImageService
 from services.image_service import ImageService
+from services.brand_profile_service import BrandProfileService
 
 
 class BlogImagesService:
@@ -40,7 +41,8 @@ class BlogImagesService:
         return prepared
 
     @staticmethod
-    def generate_cover(project_id: str, topic: str, title: str, settings: dict | None = None) -> tuple[str, dict]:
+    def generate_cover(project_id: str, topic: str, title: str, settings: dict | None = None,
+                       brand_profile: dict | None = None) -> tuple[str, dict]:
         settings = settings or {}
         images_dir = StorageService.get_blog_images_path(project_id)
         output_path = images_dir / "cover.png"
@@ -52,13 +54,15 @@ class BlogImagesService:
             uploaded_path = Path(settings.get("uploaded_image_path", "")).resolve()
             if uploaded_path != output_path.resolve() or not uploaded_path.is_file():
                 raise ValueError("Uploaded cover image was not prepared in project storage.")
-            return str(output_path), {"kind": "uploaded"}
+                BrandProfileService.apply_image_mark(str(output_path), brand_profile)
+                return str(output_path), {"kind": "uploaded"}
         if mode == "web":
             image_url = settings.get("image_url", "")
             if image_url:
                 # Support projects created with the previous choose-an-image UI.
                 query = settings.get("image_search_query") or title or topic
                 RealImageService.fetch_selected(query, image_url, output_path)
+                BrandProfileService.apply_image_mark(str(output_path), brand_profile)
                 return str(output_path), attribution
 
             queries = settings.get("image_search_queries") or []
@@ -80,6 +84,7 @@ class BlogImagesService:
                 for candidate in candidates[:3]:
                     try:
                         RealImageService.fetch_selected(query, candidate["image_url"], output_path)
+                        BrandProfileService.apply_image_mark(str(output_path), brand_profile)
                         return str(output_path), candidate
                     except Exception as e:
                         failures.append(f"{query}: {e}")
@@ -91,8 +96,11 @@ class BlogImagesService:
             raise ValueError(message)
 
         try:
-            prompt = f"Editorial blog cover image. {title or topic}. Clean, professional, magazine style. No text. No watermark."
+            common = BrandProfileService.section(brand_profile, "common")
+            blog = BrandProfileService.section(brand_profile, "blog")
+            prompt = f"Editorial blog cover image. {title or topic}. Clean, professional, magazine style. No text. No watermark. Brand visual direction: {blog.get('visual_style') or common.get('visual_style') or ''}. Brand colors: {common.get('brand_colors') or ''}."
             ImageService.generate_image(prompt=prompt, output_path=output_path)
+            BrandProfileService.apply_image_mark(str(output_path), brand_profile)
             print(f"[BlogImagesService] AI cover image saved: {output_path}")
             return str(output_path), {"kind": "ai_generated"}
         except Exception as e:

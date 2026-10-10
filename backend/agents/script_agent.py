@@ -2,6 +2,7 @@ import json
 from models.project_state import ProjectState
 from services.ai_service import AIService
 from services.project_status_service import ProjectStatusService
+from services.brand_profile_service import BrandProfileService
 
 
 class ScriptAgent:
@@ -21,14 +22,7 @@ class ScriptAgent:
 
         ai = AIService(state.ai_model)
 
-        duration_rules = {
-            30:  "STRICT LIMIT: Maximum 70 words total across ALL scenes.\nExactly 3 scenes. Each scene max 25 words.",
-            60:  "STRICT LIMIT: Maximum 140 words total across ALL scenes.\nExactly 5 scenes. Each scene max 30 words.",
-            90:  "STRICT LIMIT: Maximum 210 words total across ALL scenes.\nExactly 7 scenes. Each scene max 32 words.",
-            180: "STRICT LIMIT: Maximum 420 words total across ALL scenes.\nExactly 10 scenes. Each scene max 45 words.",
-            300: "STRICT LIMIT: Maximum 680 words total across ALL scenes.\nExactly 15 scenes. Each scene max 50 words.",
-            600: "STRICT LIMIT: Maximum 1350 words total across ALL scenes.\nExactly 20 scenes. Each scene max 70 words.",
-        }
+        scene_counts = {30: 3, 60: 5, 90: 7, 180: 10, 300: 15, 600: 20}
 
         style_rules = {
             "educational":  "Educational tone, like a teacher.\nStructure: Hook -> Explain the concept clearly -> Simple examples -> Summary.\nUse simple, clear language.",
@@ -43,7 +37,17 @@ class ScriptAgent:
             "brainrot":     "GenZ brainrot style. Maximum chaos, maximum internet brain-rot energy.\nUse viral GenZ slang: skibidi, gyat, rizz, sigma, fanum tax, no cap, bussin, mewing, NPC behavior, Ohio, sigma grindset.\nShort, punchy, chaotic sentences. Still accurately explain the real topic underneath all the slang.",
         }
 
-        duration_instruction = duration_rules.get(state.duration, duration_rules[60])
+        target_words = round(state.duration * 2.5)
+        scene_count = scene_counts.get(state.duration, max(3, round(state.duration / 12)))
+        duration_instruction = (
+            f"Approximate spoken runtime target: {state.duration} seconds "
+            f"(about {target_words} words at a typical narration pace). Treat this as a target, NOT a hard word or time limit. "
+            "Aim to stay reasonably close (roughly within 25% when natural), but keep complete, natural narration rather than "
+            "padding or cutting it to hit an exact duration. For a 30-second target, a complete script around 23–40 seconds "
+            "is acceptable. Required enabled brand opening/closing lines may extend the runtime; never omit them just to "
+            "meet the target. "
+            f"Organize the script into {scene_count} scenes, with no per-scene word cap."
+        )
         style_instruction    = style_rules.get(state.video_type.lower(), style_rules["educational"])
 
         cig = getattr(state, "content_intent_graph", {})
@@ -77,6 +81,18 @@ Raw Research (additional context):
             content_context = f"""Research (use this as your factual source of truth):
 {state.research}"""
 
+        fmt = "social" if hasattr(state, "parent_project_id") else "video"
+        brand_instructions = BrandProfileService.prompt_context(
+            getattr(state, "brand_profile", {}), fmt,
+            include_opening=getattr(state, "include_brand_opening", True),
+            include_closing=getattr(state, "include_brand_closing", True),
+        )
+        format_brand_rules = (
+            "Enabled video opening and closing directions are required script content, even when they are not facts about the topic. Preserve their brand identity or key idea while bridging naturally to/from the topic. Place the opening in the first spoken line and the closing in the final spoken line."
+            if fmt == "video"
+            else "Follow applicable social brand hook, ending, signature phrase, and visual-style guidance without inventing factual claims."
+        )
+
         prompt = f"""You are a professional script writer.
 
 Language: {state.language}
@@ -89,11 +105,14 @@ Requirements:
 
 {content_context}
 
+{brand_instructions}
+
 IMPORTANT:
 - Return ONLY narration text.
 - Do NOT describe visuals, camera shots, or music.
 - Do NOT write NARRATOR or character names.
-- Only include facts present in the Key Points above. Do not fabricate.
+        - For factual claims about the topic, use only facts present in the Key Points above. Do not fabricate.
+        - {format_brand_rules}
 
 Format:
 
@@ -107,12 +126,5 @@ Continue until all scenes are completed.
 """
 
         state.script = ai.generate(prompt)
-
-        word_limits = {30: 70, 60: 140, 90: 210, 180: 420, 300: 680, 600: 1350}
-        limit = word_limits.get(state.duration, 140)
-        words = state.script.split()
-        if len(words) > limit:
-            print(f"[ScriptAgent] Script too long ({len(words)} words), trimming to {limit}.")
-            state.script = " ".join(words[:limit])
 
         return state

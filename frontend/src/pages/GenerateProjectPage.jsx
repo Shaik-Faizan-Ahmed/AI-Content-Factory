@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import Navbar from "../components/Navbar"
 import { createProject, addFormatToProject, getProject } from "../services/projectService"
 import { useProjectConfig } from "../context/ProjectConfigContext"
+import { useBrandProfile } from "../context/BrandProfileContext"
 
 const FORMATS = [
     { key: "video",    label: "Video",    sub: "YouTube, TikTok, Reels",         icon: "▶", available: true  },
@@ -71,6 +72,7 @@ export default function GenerateProjectPage() {
     const navigate = useNavigate()
     const [searchParams] = useSearchParams()
     const { config, updateConfig } = useProjectConfig()
+    const { profile: brandProfile, loading: brandProfileLoading } = useBrandProfile()
 
     const addFormatMode = searchParams.get("mode") === "add_format" || config.addFormatMode
     const targetProjectId = searchParams.get("project_id") || config.targetProjectId
@@ -78,6 +80,30 @@ export default function GenerateProjectPage() {
     const [generating, setGenerating] = useState(false)
     const [error, setError] = useState("")
     const [existingFormats, setExistingFormats] = useState([])
+
+    useEffect(() => {
+        if (brandProfileLoading || config.brandDefaultsApplied) return
+        const video = brandProfile.video || {}
+        const podcast = brandProfile.podcast || {}
+        const blog = brandProfile.blog || {}
+        updateConfig({
+            brandDefaultsApplied: true,
+            ...(video.script_type ? { scriptType: video.script_type } : {}),
+            videoSettings: {
+                ...config.videoSettings,
+                ...(video.visual_style ? { style: video.visual_style } : {}),
+                ...(video.voice ? { voice: video.voice } : {}),
+            },
+            podcastSettings: {
+                ...config.podcastSettings,
+                hostVoices: [podcast.host_voice_1 || "narrator", podcast.host_voice_2 || "energetic", "male"],
+            },
+            blogSettings: {
+                ...config.blogSettings,
+                ...(blog.article_type ? { articleType: blog.article_type } : {}),
+            },
+        })
+    }, [brandProfileLoading, config.brandDefaultsApplied])
 
     // In add_format mode, fetch the project's existing formats so we can
     // grey out what's already there and pre-select only the new ones.
@@ -140,6 +166,9 @@ export default function GenerateProjectPage() {
                             aspect_ratio:  vs.aspectRatio,
                             custom_script: vs.customScript || null,
                             video_type:    vs.videoType,
+                            brand_profile: brandProfile,
+                            include_brand_opening: vs.includeBrandOpening,
+                            include_brand_closing: vs.includeBrandClosing,
                         })
                     } else if (fmt === "podcast") {
                         const ps = config.podcastSettings
@@ -150,13 +179,16 @@ export default function GenerateProjectPage() {
                                 duration:           ps.duration,
                                 conversation_style: ps.conversationStyle,
                                 custom_script:      ps.customScript || null,
+                                include_brand_opening: ps.includeBrandOpening,
+                                include_brand_closing: ps.includeBrandClosing,
                             },
+                            brand_profile: brandProfile,
                         })
                     } else if (fmt === "blog") {
                         const bs = config.blogSettings
-                        await addFormatToProject(targetProjectId, "blog", { blog_settings: toBlogSettingsPayload(bs) })
+                        await addFormatToProject(targetProjectId, "blog", { blog_settings: toBlogSettingsPayload(bs), brand_profile: brandProfile })
                     } else {
-                        await addFormatToProject(targetProjectId, fmt)
+                        await addFormatToProject(targetProjectId, fmt, { brand_profile: brandProfile })
                     }
                 }
                 navigate(`/projects/${targetProjectId}/workspace`)
@@ -178,12 +210,17 @@ export default function GenerateProjectPage() {
                     image_source: vs.imageSource,
                     aspect_ratio: vs.aspectRatio,
                     custom_script: vs.customScript || null,
+                    brand_profile: brandProfile,
+                    include_brand_opening: vs.includeBrandOpening,
+                    include_brand_closing: vs.includeBrandClosing,
                     podcast_settings: selectedFormats.includes("podcast") ? {
                         num_hosts:          ps.numHosts,
                         host_voices:        ps.hostVoices.slice(0, ps.numHosts),
                         duration:           ps.duration,
                         conversation_style: ps.conversationStyle,
                         custom_script:      ps.customScript || null,
+                        include_brand_opening: ps.includeBrandOpening,
+                        include_brand_closing: ps.includeBrandClosing,
                     } : null,
                     blog_settings: selectedFormats.includes("blog") ? toBlogSettingsPayload(bs) : null,
                 }

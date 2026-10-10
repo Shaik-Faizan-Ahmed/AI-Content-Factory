@@ -25,6 +25,7 @@ class BlogAgent:
             language=state.language,
             sources=state.sources,
             settings=state.blog_settings,
+            brand_profile=state.brand_profile,
         )
 
         print(f"[BlogAgent] Blog compiled — title: {state.blog_content.get('title', '')[:60]}...")

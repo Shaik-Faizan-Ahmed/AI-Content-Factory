@@ -13,7 +13,7 @@ class YouTubeUploadService:
         title       = seo_data.get("title", "Nova Generated Video")
         description = seo_data.get("description", "")
         tags        = seo_data.get("tags", [])
-        category_id = "22"
+        category_id = str(seo_data.get("category_id") or "22")
 
         body = {
             "snippet": {
@@ -42,5 +42,15 @@ class YouTubeUploadService:
                 yt.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
             except Exception as e:
                 print(f"Thumbnail upload failed: {e}")
+
+        playlist_id = str(seo_data.get("playlist_id") or "").strip()
+        if playlist_id and video_id:
+            try:
+                yt.playlistItems().insert(
+                    part="snippet",
+                    body={"snippet": {"playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}},
+                ).execute()
+            except Exception as e:
+                print(f"YouTube playlist assignment failed: {e}")
 
         return f"https://www.youtube.com/watch?v={video_id}"

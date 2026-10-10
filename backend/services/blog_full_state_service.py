@@ -21,6 +21,7 @@ class BlogFullStateService:
             "user_id":              state.user_id,
             "ai_model":             state.ai_model,
             "blog_settings":        state.blog_settings,
+            "brand_profile":        state.brand_profile,
             "research":             state.research,
             "sources":              state.sources,
             "content_intent_graph": state.content_intent_graph,

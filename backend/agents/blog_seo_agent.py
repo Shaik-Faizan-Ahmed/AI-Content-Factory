@@ -17,7 +17,7 @@ class BlogSEOAgent:
 
         print(f"[BlogSEOAgent] Generating SEO metadata for: {state.topic}")
 
-        state.seo = BlogSEOService.generate(blog_content=state.blog_content)
+        state.seo = BlogSEOService.generate(blog_content=state.blog_content, brand_profile=state.brand_profile)
 
         print(f"[BlogSEOAgent] SEO ready — slug: {state.seo.get('slug', '')}")
 

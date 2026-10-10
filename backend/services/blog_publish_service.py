@@ -146,6 +146,9 @@ class BlogPublishService:
             body_html = BlogPublishService._article_html(blog, body, getattr(state, "cover_image_attribution", {}))
             excerpt = blog.get("meta_description", "")
             tags = blog.get("tags", []) or []
+            from services.brand_profile_service import BrandProfileService
+            blog_profile = BrandProfileService.section(state.brand_profile, "blog")
+            tags = list(dict.fromkeys([*tags, *BrandProfileService._lines(blog_profile.get("wordpress_tags"))]))
 
             featured_media_id = None
             if getattr(state, "cover_image_path", ""):
@@ -174,6 +177,14 @@ class BlogPublishService:
                 except Exception as e:
                     print(f"[BlogPublishService] Tag resolution failed: {e} — publishing without tags.")
 
+            category_ids = []
+            category_name = str(blog_profile.get("wordpress_category") or "").strip()
+            if category_name:
+                try:
+                    category_ids = WordPressService.resolve_categories(site_url, username, app_password, [category_name])
+                except Exception as e:
+                    print(f"[BlogPublishService] Category resolution failed: {e} — publishing without category override.")
+
             result = WordPressService.publish_post(
                 site_url=site_url,
                 username=username,
@@ -182,6 +193,7 @@ class BlogPublishService:
                 content_html=body_html,
                 excerpt=excerpt,
                 tags=tag_ids,
+                categories=category_ids,
                 featured_media_id=featured_media_id,
             )
             print(f"[BlogPublishService] WordPress publish successful: {result.get('url')}")

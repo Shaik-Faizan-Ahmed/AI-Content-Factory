@@ -15,6 +15,7 @@ REDIRECT_URI  = os.getenv("GOOGLE_REDIRECT_URI")
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube",
 ]
 
 AUTH_URL  = "https://accounts.google.com/o/oauth2/v2/auth"

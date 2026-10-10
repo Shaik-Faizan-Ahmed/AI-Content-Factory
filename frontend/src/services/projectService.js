@@ -20,6 +20,16 @@ export const createProject = async (payload) => {
     return response.data
 }
 
+export const getBrandProfile = async () => {
+    const response = await api.get("/brand-profile")
+    return response.data.profile || {}
+}
+
+export const saveBrandProfile = async (profile) => {
+    const response = await api.put("/brand-profile", { profile })
+    return response.data.profile || profile
+}
+
 export const searchBlogCoverImages = async (query) => {
     const response = await api.get("/blog/images/search", { params: { query } })
     return response.data.results || []

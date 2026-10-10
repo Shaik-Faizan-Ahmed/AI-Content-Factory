@@ -73,6 +73,7 @@ class WordPressService:
         excerpt: str = "",
         tags: list = None,
         featured_media_id: int = None,
+        categories: list = None,
         status: str = "publish",
     ) -> dict:
         """
@@ -89,6 +90,8 @@ class WordPressService:
         }
         if tags:
             payload["tags"] = tags
+        if categories:
+            payload["categories"] = categories
         if featured_media_id:
             payload["featured_media"] = featured_media_id
 
@@ -216,4 +219,28 @@ class WordPressService:
                 print(f"[WordPressService] Could not resolve tag '{name}': {e} — skipping.")
                 continue
 
+        return ids
+
+    @classmethod
+    def resolve_categories(cls, site_url: str, username: str, app_password: str, category_names: list) -> list:
+        """Resolve existing WordPress category names to term IDs without changing the site taxonomy."""
+        auth_header = cls._auth_header(username, app_password)
+        categories_url = cls._base_url(site_url) + "/categories"
+        ids = []
+        for name in category_names:
+            name = (name or "").strip()
+            if not name:
+                continue
+            try:
+                request = urllib.request.Request(
+                    f"{categories_url}?search={urllib.parse.quote(name)}",
+                    headers={"Authorization": auth_header, "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(request, timeout=15) as response:
+                    results = json.loads(response.read().decode("utf-8"))
+                exact = next((item for item in results if item.get("name", "").casefold() == name.casefold()), None)
+                if exact:
+                    ids.append(exact["id"])
+            except Exception as exc:
+                print(f"[WordPressService] Could not resolve category '{name}': {exc} — skipping.")
         return ids

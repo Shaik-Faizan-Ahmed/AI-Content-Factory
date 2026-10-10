@@ -22,6 +22,7 @@ class BlogImagesAgent:
             topic=state.topic,
             title=state.blog_content.get("title", ""),
             settings=state.blog_settings,
+            brand_profile=state.brand_profile,
         )
         if state.blog_settings.get("image_mode") == "upload":
             # Keep the project state compact after the uploaded image has been

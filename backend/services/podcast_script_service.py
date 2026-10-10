@@ -30,6 +30,7 @@ import json
 import re
 from services.ai_service import AIService
 from services.json_service import JsonService
+from services.brand_profile_service import BrandProfileService
 
 # Words per minute for natural conversational speech
 _WPM = 130
@@ -111,6 +112,9 @@ class PodcastScriptService:
         ai_model: str = "cloud_ai",
         language: str = "english",
         custom_script: str = None,
+        brand_profile: dict | None = None,
+        include_brand_opening: bool = True,
+        include_brand_closing: bool = True,
     ) -> list:
         """
         Returns a list of dialogue turns:
@@ -126,6 +130,10 @@ class PodcastScriptService:
         target_turns = _target_turns(duration)
         target_words = int((duration / 60) * _WPM)
         style_note = STYLE_GUIDANCE.get(conversation_style, STYLE_GUIDANCE["casual"])
+        brand_instructions = BrandProfileService.prompt_context(
+            brand_profile, "podcast", include_opening=include_brand_opening,
+            include_closing=include_brand_closing,
+        )
 
         # Build host labels for the prompt
         host_labels = "\n".join(
@@ -173,6 +181,8 @@ Target turns: exactly {target_turns} turns
 Target total words: approximately {target_words} words
 
 {host_instructions}
+
+{brand_instructions}
 
 Conversation style: {conversation_style}
 Style guidance: {style_note}

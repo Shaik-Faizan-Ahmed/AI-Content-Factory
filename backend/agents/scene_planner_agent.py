@@ -28,23 +28,6 @@ def _fix_durations(scene_plan: list, total_duration: int) -> list:
     return scene_plan
 
 
-def _scale_to_target(scene_plan: list, target: int) -> list:
-    """Proportionally scale all scene durations to match target total."""
-    total = sum(s.get("duration", 0) for s in scene_plan)
-    if total == 0 or total == target:
-        return scene_plan
-    ratio = target / total
-    print(f"[ScenePlannerAgent] Scaling {total}s → {target}s (ratio {ratio:.2f})")
-    for scene in scene_plan:
-        scene["duration"] = max(MIN_SCENE_DURATION, round(scene["duration"] * ratio))
-    # Fix rounding drift on last scene
-    actual = sum(s["duration"] for s in scene_plan)
-    diff = target - actual
-    if diff != 0:
-        scene_plan[-1]["duration"] = max(MIN_SCENE_DURATION, scene_plan[-1]["duration"] + diff)
-    return scene_plan
-
-
 def _count_script_scenes(script: str) -> int:
     """Count how many [SCENE_X] markers exist in the script."""
     return len(re.findall(r'\[SCENE_\d+\]', script))
@@ -154,9 +137,10 @@ Example output:
             parsed = _build_scene_plan_from_script(state.script, state.duration)
             print(f"[ScenePlannerAgent] Fallback produced {len(parsed)} scenes.")
 
-        # Fix durations then scale to target
+        # Keep scene durations based on narration length. The selected duration
+        # is a target, not a forced runtime; VoiceAgent later aligns this plan
+        # to the actual synthesized narration duration.
         parsed = _fix_durations(parsed, state.duration)
-        parsed = _scale_to_target(parsed, state.duration)
 
         print(f"[ScenePlannerAgent] Final scene count: {len(parsed)}")
         print(f"[ScenePlannerAgent] Scene durations: {[s['duration'] for s in parsed]}")

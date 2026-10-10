@@ -77,6 +77,7 @@ class ProjectWorkflow:
             user_id=state.user_id,
             ai_model=state.ai_model,
             blog_settings=state.blog_settings or {},
+            brand_profile=state.brand_profile or {},
             research=state.research,
             sources=state.sources,
             content_intent_graph=state.content_intent_graph,
@@ -92,6 +93,8 @@ class ProjectWorkflow:
         parent_project_id carries the real id for everything this track's
         own workflow/routes need to look it up by.
         """
+        social_profile = (state.brand_profile or {}).get("social", {})
+        social_profile = social_profile if isinstance(social_profile, dict) else {}
         return SocialTrackState(
             project_id=f"{state.project_id}__social",
             parent_project_id=state.project_id,
@@ -104,9 +107,10 @@ class ProjectWorkflow:
             sources=state.sources,
             content_intent_graph=state.content_intent_graph,
             voice=state.voice,
-            video_type=state.video_type,
-            style=state.style,
+            video_type=social_profile.get("script_type") or state.video_type,
+            style=social_profile.get("visual_style") or state.style,
             image_source=state.image_source,
+            brand_profile=state.brand_profile or {},
             # duration, aspect_ratio, caption_style, subtitles stay at
             # SocialTrackState's own forced defaults (30s, 9:16, centered).
         )
@@ -138,6 +142,8 @@ class ProjectWorkflow:
             "host_voices":        host_voices,
             "conversation_style": ps.get("conversation_style", "casual"),
             "custom_script":      ps.get("custom_script") or None,
+            "include_brand_opening": bool(ps.get("include_brand_opening", True)),
+            "include_brand_closing": bool(ps.get("include_brand_closing", True)),
         }
 
     @staticmethod
@@ -153,6 +159,7 @@ class ProjectWorkflow:
             research=state.research,
             sources=state.sources,
             content_intent_graph=state.content_intent_graph,
+            brand_profile=state.brand_profile or {},
             **settings,
         )
 

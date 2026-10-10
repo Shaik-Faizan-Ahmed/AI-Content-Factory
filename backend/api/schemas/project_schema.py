@@ -20,3 +20,6 @@ class CreateProjectRequest(BaseModel):
     # Podcast-specific settings — only present when "podcast" is in formats
     podcast_settings: Optional[dict] = None
     blog_settings: Optional[dict] = None
+    brand_profile: Optional[dict] = None
+    include_brand_opening: bool = True
+    include_brand_closing: bool = True

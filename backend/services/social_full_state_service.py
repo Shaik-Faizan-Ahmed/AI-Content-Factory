@@ -44,6 +44,7 @@ class SocialFullStateService:
             "research":             state.research,
             "sources":              state.sources,
             "content_intent_graph": state.content_intent_graph,
+            "brand_profile":        state.brand_profile,
             "script":               state.script,
             "scene_plan":           state.scene_plan,
             "image_paths":          state.image_paths,

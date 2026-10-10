@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import Navbar from "../components/Navbar"
 import { useProjectConfig } from "../context/ProjectConfigContext"
+import { useBrandProfile } from "../context/BrandProfileContext"
 
 const VOICES = [
     { name: "Male",        tag: "Standard"  },
@@ -114,6 +115,7 @@ function ToggleSwitch({ value, onChange }) {
 export default function GenerateVideoSettingsPage() {
     const navigate = useNavigate()
     const { config, updateVideoSettings } = useProjectConfig()
+    const { profile } = useBrandProfile()
     const vs = config.videoSettings
 
     // Local draft state, seeded from context — only written back to context on Save
@@ -128,6 +130,23 @@ export default function GenerateVideoSettingsPage() {
     const [subtitlesOn, setSubtitlesOn]   = useState(vs.subtitles)
     const [aspectRatio, setAspectRatio]   = useState(vs.aspectRatio)
     const [videoType, setVideoType]       = useState(vs.videoType || "educational")
+    const [includeBrandOpening, setIncludeBrandOpening] = useState(vs.includeBrandOpening !== false)
+    const [includeBrandClosing, setIncludeBrandClosing] = useState(vs.includeBrandClosing !== false)
+    const hasBrandOpening = !!profile.video?.opening_instruction?.trim()
+    const hasBrandClosing = !!profile.video?.closing_instruction?.trim()
+
+    useEffect(() => {
+        if (vs.configured) return
+        const profileStyle = profile.video?.visual_style
+        const profileVoice = profile.video?.voice
+        if (profileStyle && STYLES.some(item => item.name.toLowerCase().replace(/ /g, "_") === profileStyle)) {
+            setStyle(STYLES.find(item => item.name.toLowerCase().replace(/ /g, "_") === profileStyle).name)
+        }
+        if (config.addFormatMode && profile.video?.script_type) setVideoType(profile.video.script_type)
+        if (profileVoice && VOICES.some(item => item.name.toLowerCase() === profileVoice)) {
+            setVoice(VOICES.find(item => item.name.toLowerCase() === profileVoice).name)
+        }
+    }, [profile, vs.configured, config.addFormatMode])
 
     const filteredVoices = VOICES.filter(v => v.name.toLowerCase().includes(voiceSearch.toLowerCase()))
     const selectedStyleObj = STYLES.find(s => s.name === style)
@@ -141,6 +160,8 @@ export default function GenerateVideoSettingsPage() {
             aspectRatio,
             imageSource,
             customScript: scriptMode === "Custom Script" ? customScript.trim() : "",
+            includeBrandOpening,
+            includeBrandClosing,
             ...(config.addFormatMode ? { videoType } : {}),
         })
         navigate("/generate")
@@ -172,6 +193,13 @@ export default function GenerateVideoSettingsPage() {
                         </div>
 
                         <GroupCard title="Script">
+
+                            {(hasBrandOpening || hasBrandClosing) && <div>
+                                <SectionLabel small>Brand opening and closing</SectionLabel>
+                                <p style={{ fontSize: "11px", color: "#777", margin: "0 0 10px" }}>The profile directions guide the AI to write natural spoken lines; they are not read verbatim.</p>
+                                {hasBrandOpening && <label style={{ display: "flex", gap: 9, alignItems: "center", fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={includeBrandOpening} onChange={e => setIncludeBrandOpening(e.target.checked)} /> Include the profile opening</label>}
+                                {hasBrandClosing && <label style={{ display: "flex", gap: 9, alignItems: "center", fontSize: 12 }}><input type="checkbox" checked={includeBrandClosing} onChange={e => setIncludeBrandClosing(e.target.checked)} /> Include the profile closing</label>}
+                            </div>}
 
                             {config.addFormatMode && (
                                 <div>

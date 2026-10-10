@@ -47,6 +47,7 @@ from api.routes.auth_routes import router as auth_router
 from api.routes.youtube_routes import router as youtube_router
 from api.routes.voice_routes import router as voice_router
 from api.routes.wordpress_routes import router as wordpress_router
+from api.routes.brand_profile_routes import router as brand_profile_router
 
 app = FastAPI(title="AI Content Factory")
 
@@ -69,6 +70,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(youtube_router)
 app.include_router(wordpress_router)
+app.include_router(brand_profile_router)
 app.include_router(voice_router)
 app.include_router(project_router)
 

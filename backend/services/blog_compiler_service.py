@@ -5,6 +5,7 @@ import textwrap
 from typing import Optional
 from urllib.parse import quote, urlparse
 from services.ai_service import AIService
+from services.brand_profile_service import BrandProfileService
 from services.json_service import JsonService
 
 
@@ -271,9 +272,15 @@ class BlogCompilerService:
 
     @staticmethod
     def build(topic: str, cig: dict, research: str, ai_model: str, language: str,
-              sources: Optional[list] = None, settings: Optional[dict] = None) -> dict:
+              sources: Optional[list] = None, settings: Optional[dict] = None,
+              brand_profile: Optional[dict] = None) -> dict:
         settings = settings or {}
+        brand_blog = BrandProfileService.section(brand_profile, "blog")
+        profile_keywords = BrandProfileService._lines(brand_blog.get("focus_keywords"))
+        profile_keywords.extend(BrandProfileService._lines(BrandProfileService.section(brand_profile, "common").get("keywords")))
         article_type = str(settings.get("article_type", "auto") or "auto").strip().lower()
+        if article_type == "auto" and brand_blog.get("article_type"):
+            article_type = str(brand_blog["article_type"]).strip().lower()
         title_hint = str(settings.get("suggested_title", "") or "").strip()[:160]
         audience = str(settings.get("audience", "") or "").strip()[:500]
         tone = str(settings.get("tone", "auto") or "auto").strip().lower()
@@ -281,6 +288,7 @@ class BlogCompilerService:
             tone = "auto"
         length = str(settings.get("length", "standard") or "standard").strip().lower()
         custom_instructions = str(settings.get("custom_instructions", "") or "").strip()[:3000]
+        brand_guidance = BrandProfileService.prompt_context(brand_profile, "blog")
         requested_layout = {
             "table_of_contents": bool(settings.get("table_of_contents", True)),
             "key_takeaways": bool(settings.get("key_takeaways", True)),
@@ -336,6 +344,7 @@ Shared narrative cues (adapt these to the requested blog article type; do not fo
 {structure_text}
 
 Keywords to work in naturally when appropriate: {", ".join(cig.get("keywords", []))}
+Brand keywords to use only when relevant: {", ".join(dict.fromkeys(profile_keywords))}
 
 Research report (factual context):
 {(research or '')[:12000]}"""
@@ -382,6 +391,7 @@ Audience: Write for {audience_instruction}.
 Tone: {tone_instruction}
 Length: {length_instruction} Match depth to the article type; do not pad.
 {custom_instruction}
+{brand_guidance}
 {length_retry_instruction}
 
 {content_context}
@@ -423,7 +433,7 @@ Return ONLY valid JSON with exactly these fields. Use empty strings/arrays for i
     "faqs": [],
     "pros_cons": {{"pros": [], "cons": []}},
     "cta_text": "... or empty",
-    "cta_url": "... or empty; only a URL supplied in the request",
+    "cta_url": "... or empty; only a URL supplied in the request or approved in brand settings",
     "closing_question": "... or empty",
     "tags": ["tag1", "tag2"]
 }}
@@ -527,12 +537,15 @@ Return ONLY valid JSON. No markdown fences, no preamble.
         if not requested_layout["callouts"]:
             for section in blog["sections"]:
                 section["blocks"] = [block for block in section["blocks"] if str(block.get("kind", "")).lower() != "callout"]
-        # A CTA becomes a clickable link only when the user explicitly supplied
-        # that URL in the topic/request. Model-generated destinations are never trusted.
+        # A CTA becomes clickable only for a URL explicitly supplied in the
+        # request or approved in the saved brand profile. Model-made URLs are never trusted.
         request_urls = {
             url.rstrip(".,;:!?)]}")
             for url in re.findall(r"https?://[^\s<>]+", topic or "")
         }
+        approved_cta_url = str(BrandProfileService.section(brand_profile, "common").get("default_cta_url") or "").strip()
+        if BlogCompilerService._is_http_url(approved_cta_url):
+            request_urls.add(approved_cta_url.rstrip(".,;:!?)]}"))
         blog["body"] = BlogCompilerService._assemble_markdown(blog, source_catalog, request_urls)
         blog["layout"] = requested_layout
         blog["citation_catalog"] = source_catalog
@@ -582,6 +595,7 @@ Return ONLY valid JSON. No markdown fences, no preamble.
             return BlogCompilerService.build(
                 topic=topic, cig=cig, research=research, ai_model=ai_model,
                 language=language, sources=sources, settings=retry_settings,
+                brand_profile=brand_profile,
             )
         if missing_modules:
             raise ValueError(

@@ -10,6 +10,8 @@ const DEFAULT_VIDEO_SETTINGS = {
     aspectRatio:  "16:9",
     imageSource:  "ai",
     customScript: "",
+    includeBrandOpening: true,
+    includeBrandClosing: true,
     // Only used/shown in add-format mode, where "Shared Settings" (which
     // normally carries scriptType) is hidden since it's frozen from the
     // existing project — video still needs a script type, so it moves here.
@@ -23,6 +25,8 @@ const DEFAULT_PODCAST_SETTINGS = {
     duration:          300,
     conversationStyle: "casual",
     customScript:      "",
+    includeBrandOpening: true,
+    includeBrandClosing: true,
     configured:        false,
 }
 

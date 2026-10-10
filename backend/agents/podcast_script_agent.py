@@ -34,6 +34,9 @@ class PodcastScriptAgent:
             ai_model=state.ai_model,
             language=state.language,
             custom_script=state.custom_script,
+            brand_profile=state.brand_profile,
+            include_brand_opening=state.include_brand_opening,
+            include_brand_closing=state.include_brand_closing,
         )
 
         if not script:
@@ -56,6 +59,16 @@ class PodcastScriptAgent:
             cig.get("summary")
             or f"An in-depth conversation about {state.topic}."
         )
+        podcast_profile = (state.brand_profile or {}).get("podcast", {})
+        podcast_profile = podcast_profile if isinstance(podcast_profile, dict) else {}
+        show_name = str(podcast_profile.get("show_name") or "").strip()
+        if show_name:
+            state.episode_title = str(state.episode_title or state.topic.title())
+            state.episode_description = str(state.episode_description or "")
+            if show_name.casefold() not in state.episode_title.casefold():
+                state.episode_title = f"{state.episode_title} | {show_name}"[:120]
+            if show_name.casefold() not in state.episode_description.casefold():
+                state.episode_description = f"{show_name}: {state.episode_description}"
 
         print(
             f"[PodcastScriptAgent] Script ready — {len(state.script)} turns, "

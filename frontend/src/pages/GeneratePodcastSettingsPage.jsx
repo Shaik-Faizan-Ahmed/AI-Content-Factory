@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import Navbar from "../components/Navbar"
 import { useProjectConfig } from "../context/ProjectConfigContext"
+import { useBrandProfile } from "../context/BrandProfileContext"
 
 const VOICES = [
     { name: "Narrator",   tag: "Standard"  },
@@ -195,6 +196,7 @@ function VoicePicker({ label, value, onChange }) {
 export default function GeneratePodcastSettingsPage() {
     const navigate = useNavigate()
     const { config, updatePodcastSettings } = useProjectConfig()
+    const { profile } = useBrandProfile()
     const ps = config.podcastSettings
 
     const [numHosts,          setNumHosts]          = useState(ps.numHosts)
@@ -207,6 +209,16 @@ export default function GeneratePodcastSettingsPage() {
     const [conversationStyle, setConversationStyle] = useState(ps.conversationStyle)
     const [scriptMode,        setScriptMode]        = useState(ps.customScript ? "custom" : "auto")
     const [customScript,      setCustomScript]      = useState(ps.customScript || "")
+    const [includeBrandOpening, setIncludeBrandOpening] = useState(ps.includeBrandOpening !== false)
+    const [includeBrandClosing, setIncludeBrandClosing] = useState(ps.includeBrandClosing !== false)
+    const hasBrandOpening = !!profile.podcast?.opening_instruction?.trim()
+    const hasBrandClosing = !!profile.podcast?.closing_instruction?.trim()
+
+    useEffect(() => {
+        if (ps.configured) return
+        const voices = [profile.podcast?.host_voice_1 || "narrator", profile.podcast?.host_voice_2 || "energetic", "male"]
+        setHostVoices(voices.slice(0, numHosts))
+    }, [profile, ps.configured, numHosts])
 
     // When numHosts changes, resize hostVoices array
     const handleNumHostsChange = (n) => {
@@ -234,6 +246,8 @@ export default function GeneratePodcastSettingsPage() {
             duration,
             conversationStyle,
             customScript:      scriptMode === "custom" ? customScript.trim() : "",
+            includeBrandOpening,
+            includeBrandClosing,
         })
         navigate("/generate")
     }
@@ -280,6 +294,12 @@ export default function GeneratePodcastSettingsPage() {
                                 {config.topic.trim() || "No topic set — go back and enter one"}
                             </div>
                         </div>
+
+                        {(hasBrandOpening || hasBrandClosing) && <GroupCard title="Brand opening and closing">
+                            <p style={{ fontSize: 12, color: "#777", margin: 0 }}>These saved directions guide natural spoken lines.</p>
+                            {hasBrandOpening && <label style={{ display: "flex", gap: 9, alignItems: "center", fontSize: 12 }}><input type="checkbox" checked={includeBrandOpening} onChange={e => setIncludeBrandOpening(e.target.checked)} /> Include the profile opening</label>}
+                            {hasBrandClosing && <label style={{ display: "flex", gap: 9, alignItems: "center", fontSize: 12 }}><input type="checkbox" checked={includeBrandClosing} onChange={e => setIncludeBrandClosing(e.target.checked)} /> Include the profile closing</label>}
+                        </GroupCard>}
 
                         {/* Hosts */}
                         <GroupCard title="Hosts">

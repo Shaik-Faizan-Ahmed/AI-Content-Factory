@@ -1,6 +1,7 @@
 from services.storage_service import StorageService
 from services.image_service import ImageService
 from services.real_image_service import RealImageService
+from services.brand_profile_service import BrandProfileService
 
 
 class ThumbnailService:
@@ -15,6 +16,9 @@ class ThumbnailService:
         for i in range(1, count + 1):
             output_path = thumbnail_dir / f"thumbnail_{i}.png"
             success     = False
+            common = BrandProfileService.section(getattr(state, "brand_profile", {}), "common")
+            fmt = "social" if hasattr(state, "parent_project_id") else "video"
+            video = BrandProfileService.section(getattr(state, "brand_profile", {}), fmt)
 
             if use_real:
                 try:
@@ -32,6 +36,8 @@ class ThumbnailService:
 Professional YouTube Thumbnail
 Topic: {state.topic}
 Style variation {i}
+Brand visual direction: {video.get('visual_style') or common.get('visual_style') or ''}
+Brand colors: {video.get('brand_colors') or common.get('brand_colors') or ''}
 Bright colors
 High contrast
 Eye catching
@@ -46,6 +52,7 @@ No text
                     print(f"[ThumbnailService] AI thumbnail {i} also failed: {e}")
 
             if success:
+                BrandProfileService.apply_image_mark(str(output_path), getattr(state, "brand_profile", {}))
                 thumbnail_paths.append(str(output_path))
 
         return thumbnail_paths

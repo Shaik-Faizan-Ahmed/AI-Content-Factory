@@ -1,4 +1,5 @@
 import re
+from services.brand_profile_service import BrandProfileService
 
 
 class BlogSEOService:
@@ -18,10 +19,15 @@ class BlogSEOService:
         return slug[:80].rstrip("-")
 
     @staticmethod
-    def generate(blog_content: dict, site_url: str = "") -> dict:
+    def generate(blog_content: dict, site_url: str = "", brand_profile: dict | None = None) -> dict:
         title = blog_content.get("title", "").strip()
         meta_description = blog_content.get("meta_description", "").strip()
         tags = blog_content.get("tags", []) or []
+        common = BrandProfileService.section(brand_profile, "common")
+        blog_profile = BrandProfileService.section(brand_profile, "blog")
+        tags = list(dict.fromkeys([*tags, *BrandProfileService._lines(common.get("keywords")), *BrandProfileService._lines(blog_profile.get("focus_keywords"))]))
+        brand_name = str(common.get("brand_name") or "").strip()
+        og_title = f"{title} | {brand_name}" if brand_name and brand_name.casefold() not in title.casefold() and len(title) + len(brand_name) + 3 <= 70 else title
 
         slug = BlogSEOService._slugify(title) if title else ""
         focus_keyword = tags[0] if tags else ""
@@ -40,7 +46,7 @@ class BlogSEOService:
         return {
             "slug": slug,
             "focus_keyword": focus_keyword,
-            "og_title": title,
+            "og_title": og_title,
             "og_description": meta_description,
             "canonical_url": canonical_url,
             "schema_markup": schema_markup,

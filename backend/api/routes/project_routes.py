@@ -124,6 +124,9 @@ def create_project(
         user_id=current_user.id,
         podcast_settings=request.podcast_settings,
         blog_settings=request.blog_settings,
+        brand_profile=request.brand_profile or {},
+        include_brand_opening=request.include_brand_opening,
+        include_brand_closing=request.include_brand_closing,
     )
     if "blog" in formats and state.blog_settings:
         try:
@@ -355,6 +358,9 @@ class AddFormatRequest(BaseModel):
     # {num_hosts, host_voices, duration, conversation_style, custom_script}
     podcast_settings: dict | None = None
     blog_settings: dict | None = None
+    brand_profile: dict | None = None
+    include_brand_opening: bool = True
+    include_brand_closing: bool = True
 
 
 class TrackContinueRequest(BaseModel):
@@ -470,6 +476,7 @@ def add_format_track(
             user_id=current_user.id,
             ai_model=state_data.get("ai_model", "cloud_ai"),
             blog_settings=blog_settings,
+            brand_profile=body.brand_profile or state_data.get("brand_profile", {}),
             research=state_data.get("research", ""),
             sources=state_data.get("sources", []),
             content_intent_graph=state_data.get("content_intent_graph", {}),
@@ -477,6 +484,8 @@ def add_format_track(
         run_blog_track_task.delay(asdict(blog_state))
     elif fmt == "social":
         from tasks.pipeline_tasks import run_social_track_task
+        social_profile = (body.brand_profile or state_data.get("brand_profile", {})).get("social", {})
+        social_profile = social_profile if isinstance(social_profile, dict) else {}
         social_state = SocialTrackState(
             project_id=f"{project_id}__social",
             parent_project_id=project_id,
@@ -489,9 +498,10 @@ def add_format_track(
             sources=state_data.get("sources", []),
             content_intent_graph=state_data.get("content_intent_graph", {}),
             voice=state_data.get("voice", "narrator"),
-            video_type=state_data.get("video_type", "educational"),
-            style=state_data.get("style", "documentary"),
+            video_type=social_profile.get("script_type") or state_data.get("video_type", "educational"),
+            style=social_profile.get("visual_style") or state_data.get("style", "documentary"),
             image_source=state_data.get("image_source", "ai"),
+            brand_profile=body.brand_profile or state_data.get("brand_profile", {}),
         )
         run_social_track_task.delay(asdict(social_state))
     elif fmt == "video":
@@ -515,6 +525,9 @@ def add_format_track(
             image_source=body.image_source,
             aspect_ratio=body.aspect_ratio,
             custom_script=body.custom_script,
+            brand_profile=body.brand_profile or state_data.get("brand_profile", {}),
+            include_brand_opening=body.include_brand_opening,
+            include_brand_closing=body.include_brand_closing,
         )
         # Video's status lives on the Project row, which still has whatever
         # status an earlier format track left it at (e.g. "completed" from
@@ -534,6 +547,7 @@ def add_format_track(
             research=state_data.get("research", ""),
             sources=state_data.get("sources", []),
             content_intent_graph=state_data.get("content_intent_graph", {}),
+            brand_profile=body.brand_profile or state_data.get("brand_profile", {}),
             # New-to-podcast fields, not frozen — collected via /generate/podcast
             **ProjectWorkflow.normalize_podcast_settings(body.podcast_settings),
         )

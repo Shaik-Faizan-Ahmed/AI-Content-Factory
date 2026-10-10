@@ -46,6 +46,9 @@ class PodcastTrackState:
     host_voices:          list = field(default_factory=lambda: ["narrator", "energetic"])
     conversation_style:   str  = "casual"     # casual | interview | storytelling | debate
     custom_script:        Optional[str] = None
+    brand_profile:        dict = field(default_factory=dict)
+    include_brand_opening: bool = True
+    include_brand_closing: bool = True
 
     status:       str = "queued"
     current_step: str = "queued"

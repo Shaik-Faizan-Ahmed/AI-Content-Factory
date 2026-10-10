@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Text, Integer, ForeignKey
+from sqlalchemy import Column, String, DateTime, Text, Integer, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import uuid
@@ -16,6 +16,15 @@ class User(Base):
 
     projects             = relationship("Project", back_populates="user", cascade="all, delete-orphan")
     platform_connections = relationship("PlatformConnection", back_populates="user", cascade="all, delete-orphan")
+
+
+class BrandProfile(Base):
+    __tablename__ = "brand_profiles"
+
+    id         = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id    = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    profile_json = Column(Text, nullable=False, default="{}")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class Project(Base):
