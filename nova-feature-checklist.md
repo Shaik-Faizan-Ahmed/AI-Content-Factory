@@ -282,7 +282,10 @@ Previously nothing ever set a project/track's status to literally `"published"` 
 Built entirely from reading WordPress REST API documentation/patterns (Application Passwords auth, `/wp-json/wp/v2/posts`, `/media`, `/tags`) — no live site has confirmed it end-to-end yet. First real test may surface issues with auth header encoding, non-default permalink structures, or plugin conflicts.
 
 ### Blog article structure and rendering (implemented; awaiting multi-type generation test)
-New blog content uses a flexible structured envelope: article type is inferred; sections contain ordered content blocks; takeaways, conclusion, FAQs, CTA, and closing question are optional. The app assembles Markdown instead of asking the model to produce a long Markdown string inside JSON. Supplied source URLs are allowlisted, cited by ID, and rendered as links; the frontend supports the app's generated paragraphs, headings, lists, quotes, and links. Type-aware instructions cover news, explainers, how-to, opinion, listicles, reviews/comparisons, profiles, case studies, interviews, announcements, and evergreen guides. The canonical format is documented in `docs/blog-post-template.md`. Needs generation checks across several article types with the configured AI model.
+New blog content uses a flexible structured envelope: article type is user-selected or inferred; sections contain ordered content blocks; takeaways, conclusion, FAQs, CTA, and closing question are optional. The app assembles Markdown instead of asking the model to produce a long Markdown string inside JSON. Supplied source URLs are allowlisted, cited by ID, and rendered as links; the frontend supports the app's generated paragraphs, headings, lists, quotes, and links. Type-aware instructions cover news, explainers, how-to, opinion, listicles, reviews/comparisons, profiles, case studies, interviews, announcements, and evergreen guides. The canonical format is documented in `docs/blog-post-template.md`. Needs generation checks across several article types with the configured AI model.
+
+### Blog Configure settings (implemented; awaiting live generation checks)
+Blog now has a dedicated Configure page parallel to Video. It collects article type, suggested headline, audience, tone, type-aware length (with one retry for short output), free-text instructions, layout modules (TOC, takeaways, FAQs, applicable pros/cons, callouts), and cover-image mode (AI, upload, online search, skip). Settings flow through the generation request into `BlogTrackState`; enabled modules are returned as structured fields and rendered in app preview, HTML download, and WordPress output. Topic and shared language/AI/mode settings are not duplicated. Online image search applies a reuse-rights filter, preserves source/license notes, and validates the selected result again before download. User-side generation checks remain needed.
 
 ### Aspect ratio selected but not sent to backend (audited, found already fixed)
 Re-checked while building the Social format: `CreateProjectRequest` already has `aspect_ratio: str = "16:9"`, `create_project()` already passes it into `ProjectState`, and `GenerateProjectPage.handleGenerate()`'s payload already includes `aspect_ratio: vs.aspectRatio`. This item as originally written is stale — the wiring described as missing is actually present. Leaving this note rather than deleting it so nobody re-"fixes" it blind; if a vertical video still comes out 16:9, the bug is elsewhere (worth re-verifying live, since this was corrected by inspection, not by a live test run).
@@ -296,6 +299,7 @@ Section 7 above still says "[ ] Subtitle burn-in to video", but `FFmpegService.b
 
 1. **Add-format for video** — `POST /projects/:id/tracks` supports adding video to an existing blog/social project. Two bugs were fixed, but the flow still needs an end-to-end rerun after the latest fix.
 2. **WordPress live connection** — connect a real WordPress site in Settings, generate a blog project, and confirm it creates a post. This path has not yet been tested against a live site.
+3. **Blog Configure live checks** — generate several blog types and test each enabled layout/image choice; confirm the new options reach local and cloud model paths.
 
 ## Backlog — Not Yet Started
 
@@ -316,3 +320,6 @@ Surfaced while building out the Blog format; parking here rather than building s
 2. Enforce the selected language in SEO metadata and subtitle/voice generation.
 3. Build Newsletter format, reusing the Blog pipeline where appropriate.
 4. Presentation/slide deck format.
+
+### Shared content settings (product direction; not implemented)
+The following controls should be available as common content settings, reusable across formats wherever relevant, rather than duplicated in a blog-only settings page: key points to include; research/source preference (user-provided sources, requested research, or user notes); optional SEO target and related keywords; and an optional call to action. They remain optional, and each format should ignore settings that do not apply. Keep these shared inputs distinct from format-specific article structure. Product direction is recorded in `docs/blog-post-template.md`; frontend/backend implementation is future work.

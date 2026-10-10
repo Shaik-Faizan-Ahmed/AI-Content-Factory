@@ -20,6 +20,11 @@ export const createProject = async (payload) => {
     return response.data
 }
 
+export const searchBlogCoverImages = async (query) => {
+    const response = await api.get("/blog/images/search", { params: { query } })
+    return response.data.results || []
+}
+
 export const getProjectTracks = async (projectId) => {
     const response = await api.get(`/projects/${projectId}/tracks`)
     return response.data

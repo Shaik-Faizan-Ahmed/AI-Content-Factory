@@ -20,6 +20,7 @@ class BlogFullStateService:
             "mode":                 state.mode,
             "user_id":              state.user_id,
             "ai_model":             state.ai_model,
+            "blog_settings":        state.blog_settings,
             "research":             state.research,
             "sources":              state.sources,
             "content_intent_graph": state.content_intent_graph,
@@ -29,6 +30,7 @@ class BlogFullStateService:
             "blog_content":         state.blog_content,
             "seo":                  state.seo,
             "cover_image_path":     state.cover_image_path,
+            "cover_image_attribution": state.cover_image_attribution,
             "publish_data":         state.publish_data,
             "last_error":           state.last_error,
         }

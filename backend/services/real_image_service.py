@@ -60,6 +60,46 @@ def _convert_and_save(image_bytes: bytes, output_path: Path, target_width: int =
 class RealImageService:
 
     @staticmethod
+    def search_images(query: str, limit: int = 8) -> list[dict]:
+        """Return selectable, reuse-filtered image search results with attribution metadata."""
+        if not SERPAPI_KEY:
+            raise ValueError("SERPAPI_KEY not set in .env")
+        params = {
+            "engine": "google_images", "q": query, "api_key": SERPAPI_KEY,
+            "num": limit, "safe": "active", "hl": "en", "tbs": "il:cl",
+        }
+        response = requests.get(SERPAPI_URL, params=params, timeout=20)
+        response.raise_for_status()
+        results = response.json().get("images_results", [])
+        output = []
+        for item in results[:limit]:
+            image_url = item.get("original", "")
+            if not image_url.startswith("https://"):
+                continue
+            source_url = item.get("link", "")
+            license_details = item.get("license_details")
+            if not isinstance(license_details, str) or not license_details.strip():
+                license_details = "Reuse filter applied; verify the image license at its source."
+            output.append({
+                "image_url": image_url,
+                "thumbnail_url": item.get("thumbnail", ""),
+                "title": item.get("title", "Untitled image"),
+                "source_name": item.get("source", "Unknown source"),
+                "source_url": source_url if source_url.startswith("https://") else "",
+                "license": license_details,
+            })
+        return output
+
+    @staticmethod
+    def fetch_selected(query: str, image_url: str, output_path: Path,
+                       target_width: int = TARGET_WIDTH, target_height: int = TARGET_HEIGHT) -> str:
+        """Only download a selected URL if it is in the reuse-filtered search results for this topic."""
+        allowed = {item["image_url"] for item in RealImageService.search_images(query, limit=20)}
+        if image_url not in allowed:
+            raise ValueError("Selected image is no longer in the topic's reuse-filtered search results. Search again.")
+        return RealImageService.download_image(image_url, output_path, target_width, target_height)
+
+    @staticmethod
     def download_image(url: str, output_path: Path, target_width: int = TARGET_WIDTH, target_height: int = TARGET_HEIGHT) -> str:
         headers = {
             "User-Agent": (

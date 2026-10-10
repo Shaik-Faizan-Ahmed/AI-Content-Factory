@@ -17,10 +17,15 @@ class BlogImagesAgent:
 
         print(f"[BlogImagesAgent] Generating cover image for: {state.topic}")
 
-        state.cover_image_path = BlogImagesService.generate_cover(
+        state.cover_image_path, state.cover_image_attribution = BlogImagesService.generate_cover(
             project_id=state.project_id,
             topic=state.topic,
             title=state.blog_content.get("title", ""),
+            settings=state.blog_settings,
         )
+        if state.blog_settings.get("image_mode") == "upload":
+            # Keep the project state compact after the uploaded image has been
+            # written into the project's managed assets directory.
+            state.blog_settings["image_data"] = ""
 
         return state

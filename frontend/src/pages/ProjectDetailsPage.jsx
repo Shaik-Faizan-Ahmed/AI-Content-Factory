@@ -470,20 +470,67 @@ function simpleMarkdownToHtml(md) {
         flushList()
         if (trimmed.startsWith("> ")) {
             flush()
-            html.push(`<blockquote><p>${trimmed.slice(2)}</p></blockquote>`)
+            html.push(`<blockquote style="border-left:4px solid #f59e0b;padding:12px 16px;background:#fffbeb;border-radius:8px;margin:16px 0"><p>${trimmed.slice(2)}</p></blockquote>`)
             continue
         }
         const h2 = trimmed.match(/^##\s+(.*)/)
         const h3 = trimmed.match(/^###\s+(.*)/)
         const h1 = trimmed.match(/^#\s+(.*)/)
-        if (h2) { flush(); html.push(`<h2>${h2[1]}</h2>`); continue }
-        if (h3) { flush(); html.push(`<h3>${h3[1]}</h3>`); continue }
-        if (h1) { flush(); html.push(`<h1>${h1[1]}</h1>`); continue }
+        if (h2) { flush(); html.push(`<h2 id="${slugifyHeading(h2[1])}">${h2[1]}</h2>`); continue }
+        if (h3) { flush(); html.push(`<h3 id="${slugifyHeading(h3[1])}">${h3[1]}</h3>`); continue }
+        if (h1) { flush(); html.push(`<h1 id="${slugifyHeading(h1[1])}">${h1[1]}</h1>`); continue }
         paragraph.push(trimmed)
     }
     flush()
     flushList()
     return html.join("\n")
+}
+
+function slugifyHeading(value) {
+    const decoded = String(value || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    return decoded.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "section"
+}
+
+function articleSectionHeadings(blog = {}) {
+    return (blog.sections || [])
+        .filter(section => section.heading && (section.blocks || []).some(block => block.text || block.items?.length))
+        .map(section => section.heading)
+}
+
+function markdownForBlog(blog = {}) {
+    const chunks = []
+    const headings = blog.layout?.table_of_contents ? articleSectionHeadings(blog) : []
+    if (headings.length >= 2) chunks.push(`## Contents\n\n${headings.map(h => `- [${h}](#${slugifyHeading(h)})`).join("\n")}`)
+    if (blog.layout?.key_takeaways && blog.key_takeaways?.length) {
+        chunks.push(`## Key Takeaways\n\n${blog.key_takeaways.map(item => `- ${item}`).join("\n")}`)
+    }
+    if (blog.body) chunks.push(blog.body)
+    if (blog.pros_cons && (blog.pros_cons.pros?.length || blog.pros_cons.cons?.length)) {
+        chunks.push(`## Pros and Cons\n\n### Pros\n${(blog.pros_cons.pros || []).map(x => `- ${x}`).join("\n")}\n\n### Cons\n${(blog.pros_cons.cons || []).map(x => `- ${x}`).join("\n")}`)
+    }
+    if (blog.layout?.faqs && blog.faqs?.length) {
+        chunks.push(`## Frequently Asked Questions\n\n${blog.faqs.map(f => `### ${f.question}\n\n${f.answer}`).join("\n\n")}`)
+    }
+    return chunks.join("\n\n")
+}
+
+function blogExtrasHtml(blog = {}) {
+    const takeaways = blog.layout?.key_takeaways && blog.key_takeaways?.length
+        ? `<aside class="key-takeaways" style="border-left:4px solid #3b82f6;padding:16px 20px;background:#eff6ff;border-radius:8px;margin:20px 0"><h2>Key Takeaways</h2><ul>${blog.key_takeaways.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul></aside>` : ""
+    const headings = blog.layout?.table_of_contents ? articleSectionHeadings(blog) : []
+    const toc = headings.length >= 2
+        ? `<nav class="table-of-contents"><strong>Contents</strong><ul>${headings.map(h => `<li><a href="#${slugifyHeading(h)}">${escapeHtml(h)}</a></li>`).join("")}</ul></nav>` : ""
+    return `${toc}${takeaways}`
+}
+
+function blogEndingHtml(blog = {}) {
+    const pros = blog.pros_cons?.pros || []
+    const cons = blog.pros_cons?.cons || []
+    const prosCons = pros.length || cons.length
+        ? `<section><h2>Pros and Cons</h2><table><thead><tr><th>Pros</th><th>Cons</th></tr></thead><tbody>${Array.from({ length: Math.max(pros.length, cons.length) }, (_, i) => `<tr><td>${escapeHtml(pros[i] || "")}</td><td>${escapeHtml(cons[i] || "")}</td></tr>`).join("")}</tbody></table></section>` : ""
+    const faqs = blog.layout?.faqs && blog.faqs?.length
+        ? `<section><h2>Frequently Asked Questions</h2>${blog.faqs.map(f => `<details><summary>${escapeHtml(f.question)}</summary><p>${escapeHtml(f.answer)}</p></details>`).join("")}</section>` : ""
+    return `${prosCons}${faqs}`
 }
 
 function BlogActions({ state }) {
@@ -501,8 +548,11 @@ function BlogActions({ state }) {
         const title = state.blog_content?.title || "blog-post"
         const escapedTitle = escapeHtml(title)
         const escapedDescription = escapeHtml(state.blog_content?.meta_description || "")
-        const bodyHtml = simpleMarkdownToHtml(state.blog_content?.body)
-        const doc = `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>${escapedTitle}</title><meta name="description" content="${escapedDescription}"></head><body>\n<h1>${escapedTitle}</h1>\n${escapedDescription ? `<p><em>${escapedDescription}</em></p>\n` : ""}${bodyHtml}\n</body></html>`
+        const blog = state.blog_content || {}
+        const bodyHtml = simpleMarkdownToHtml(blog.body)
+        const extras = blogExtrasHtml(blog)
+        const image = state.cover_image_url ? `<figure><img src="${escapeHtml(state.cover_image_url)}" alt="" style="max-width:100%">${state.cover_image_attribution?.source_name ? `<figcaption>Cover image: ${escapeHtml(state.cover_image_attribution.title || "Online image")} — ${state.cover_image_attribution.source_url ? `<a href="${escapeHtml(state.cover_image_attribution.source_url)}" rel="noreferrer">${escapeHtml(state.cover_image_attribution.source_name)}</a>` : escapeHtml(state.cover_image_attribution.source_name)}. ${escapeHtml(state.cover_image_attribution.license || "Verify the image license at its source.")}</figcaption>` : ""}</figure>` : ""
+        const doc = `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>${escapedTitle}</title><meta name="description" content="${escapedDescription}"></head><body>\n<h1>${escapedTitle}</h1>\n${escapedDescription ? `<p><em>${escapedDescription}</em></p>\n` : ""}${image}${extras}${bodyHtml}${blogEndingHtml(blog)}\n</body></html>`
         const blob = new Blob([doc], { type: "text/html" })
         const url = URL.createObjectURL(blob)
         const a = document.createElement("a")
@@ -519,7 +569,7 @@ function BlogActions({ state }) {
     return (
         <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
             <button
-                onClick={() => copy(state.blog_content?.body || "", "markdown")}
+                onClick={() => copy(markdownForBlog(state.blog_content || {}), "markdown")}
                 style={{ padding: "7px 14px", fontSize: "12.5px", fontWeight: "600", color: "#1a1a1a", background: "#f3f3f3", border: "1px solid #e5e5e5", borderRadius: "999px", cursor: "pointer" }}
             >
                 {copied === "markdown" ? "Copied!" : "Copy Markdown"}
@@ -570,20 +620,41 @@ function FormatOutput({ format, state, onPodcastDownload }) {
                 <BlogActions state={state} />
                 <div style={{ background: "#fff", border: "1px solid #ececec", borderRadius: "14px", padding: "32px", maxWidth: "720px" }}>
                 {state.cover_image_url && (
-                    <img src={state.cover_image_url} alt="" style={{ width: "100%", maxHeight: "320px", objectFit: "cover", borderRadius: "10px", marginBottom: "22px" }} />
+                    <figure style={{ margin: "0 0 22px" }}>
+                        <img src={state.cover_image_url} alt="" style={{ width: "100%", maxHeight: "320px", objectFit: "cover", borderRadius: "10px" }} />
+                        {state.cover_image_attribution?.source_name && <figcaption style={{ fontSize: 11, color: "#888", marginTop: 6 }}>Cover image: {state.cover_image_attribution.title} — {state.cover_image_attribution.source_url ? <a href={state.cover_image_attribution.source_url} target="_blank" rel="noreferrer">{state.cover_image_attribution.source_name}</a> : state.cover_image_attribution.source_name}. {state.cover_image_attribution.license}</figcaption>}
+                    </figure>
                 )}
                 {state.blog_content?.article_type && (
                     <div style={{ display: "inline-block", marginBottom: "10px", padding: "4px 9px", borderRadius: "999px", background: "#f3f4f6", color: "#555", fontSize: "11px", fontWeight: "700", textTransform: "capitalize" }}>
                         {state.blog_content.article_type.replace(/_/g, " ")}
                     </div>
                 )}
-                <div style={{ fontSize: "22px", fontWeight: "700", color: "#1a1a1a", marginBottom: state.blog_content?.meta_description ? "8px" : "16px", lineHeight: 1.3 }}>
+                <h1 style={{ fontSize: "22px", fontWeight: "700", color: "#1a1a1a", margin: "0 0 8px", lineHeight: 1.3 }}>
                     {state.blog_content?.title}
-                </div>
+                </h1>
                 {state.blog_content?.meta_description && (
                     <div style={{ fontSize: "14px", fontStyle: "italic", color: "#999", marginBottom: "20px" }}>
                         {state.blog_content.meta_description}
                     </div>
+                )}
+                {state.blog_content?.word_count && (
+                    <div style={{ fontSize: 11, color: state.blog_content.length_warning ? "#b45309" : "#888", marginBottom: 14 }}>
+                        {state.blog_content.word_count} words · requested {state.blog_content.requested_length?.replace("_", " ") || "standard"} ({state.blog_content.target_word_range} words)
+                        {state.blog_content.length_warning ? ` · ${state.blog_content.length_warning}` : ""}
+                    </div>
+                )}
+                {state.blog_content?.layout?.table_of_contents && articleSectionHeadings(state.blog_content).length >= 2 && (
+                    <nav aria-label="Table of contents" style={{ margin: "20px 0", padding: "16px 20px", border: "1px solid #e5e5e5", background: "#fafafa", borderRadius: 10 }}>
+                        <strong>Contents</strong><ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+                            {articleSectionHeadings(state.blog_content).map((heading, i) => <li key={`${heading}-${i}`}><a href={`#${slugifyHeading(heading)}`}>{heading}</a></li>)}
+                        </ul>
+                    </nav>
+                )}
+                {state.blog_content?.layout?.key_takeaways && state.blog_content?.key_takeaways?.length > 0 && (
+                    <aside style={{ margin: "20px 0", padding: "16px 20px", borderLeft: "4px solid #3b82f6", background: "#eff6ff", borderRadius: "8px" }}>
+                        <strong>Key Takeaways</strong><ul style={{ marginBottom: 0 }}>{state.blog_content.key_takeaways.map((item, i) => <li key={i}>{item}</li>)}</ul>
+                    </aside>
                 )}
                 {state.blog_content?.body ? (
                     <div
@@ -595,6 +666,15 @@ function FormatOutput({ format, state, onPodcastDownload }) {
                     <div style={{ padding: "16px", color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: "8px" }}>
                         This blog has no usable article body. Regenerate the Blog content stage before publishing or downloading it.
                     </div>
+                )}
+                {(state.blog_content?.pros_cons?.pros?.length > 0 || state.blog_content?.pros_cons?.cons?.length > 0) && (
+                    <section style={{ marginTop: 24 }}><h2>Pros and Cons</h2><table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                        <thead><tr><th style={{ padding: 10, borderBottom: "1px solid #ddd" }}>Pros</th><th style={{ padding: 10, borderBottom: "1px solid #ddd" }}>Cons</th></tr></thead>
+                        <tbody>{Array.from({ length: Math.max(state.blog_content.pros_cons.pros?.length || 0, state.blog_content.pros_cons.cons?.length || 0) }, (_, i) => <tr key={i}><td style={{ padding: 10, borderBottom: "1px solid #eee" }}>{state.blog_content.pros_cons.pros?.[i] || ""}</td><td style={{ padding: 10, borderBottom: "1px solid #eee" }}>{state.blog_content.pros_cons.cons?.[i] || ""}</td></tr>)}</tbody>
+                    </table></section>
+                )}
+                {state.blog_content?.layout?.faqs && state.blog_content?.faqs?.length > 0 && (
+                    <section style={{ marginTop: 24 }}><h2>Frequently Asked Questions</h2>{state.blog_content.faqs.map((faq, i) => <details key={i} style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>{faq.question}</summary><p>{faq.answer}</p></details>)}</section>
                 )}
                 {state.blog_content?.tags?.length > 0 && (
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "24px" }}>

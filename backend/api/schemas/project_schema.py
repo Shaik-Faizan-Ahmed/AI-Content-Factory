@@ -19,3 +19,4 @@ class CreateProjectRequest(BaseModel):
     aspect_ratio: str = "16:9"
     # Podcast-specific settings — only present when "podcast" is in formats
     podcast_settings: Optional[dict] = None
+    blog_settings: Optional[dict] = None

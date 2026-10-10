@@ -1,4 +1,6 @@
 import json
+import html
+import re
 from datetime import datetime
 import markdown as markdown_lib
 
@@ -21,6 +23,73 @@ class BlogPublishService:
     connected) rather than failing the whole blog pipeline over a missing
     integration.
     """
+
+    @staticmethod
+    def _slug(value: str) -> str:
+        return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", value.lower())).strip("-") or "section"
+
+    @staticmethod
+    def _article_html(blog: dict, body: str, image_attribution: dict | None = None) -> str:
+        """Render optional blog modules as safe, semantic HTML around the article body."""
+        rendered_body = markdown_lib.markdown(body)
+        rendered_body = rendered_body.replace(
+            "<blockquote>",
+            '<blockquote style="border-left:4px solid #f59e0b;padding:12px 16px;background:#fffbeb;border-radius:8px;margin:16px 0">',
+        )
+        headings = [
+            s.get("heading", "").strip()
+            for s in blog.get("sections", [])
+            if isinstance(s, dict) and s.get("heading", "").strip()
+            and any(
+                isinstance(block, dict) and (str(block.get("text", "")).strip() or block.get("items"))
+                for block in s.get("blocks", [])
+            )
+        ]
+        # Match section headings to their generated H2s to give TOC links stable targets.
+        for heading in headings:
+            escaped_heading = html.escape(heading)
+            rendered_body = rendered_body.replace(
+                f"<h2>{escaped_heading}</h2>",
+                f'<h2 id="{BlogPublishService._slug(heading)}">{escaped_heading}</h2>', 1,
+            )
+        layout = blog.get("layout") or {}
+        before = []
+        after = []
+        if layout.get("table_of_contents") and len(headings) >= 2:
+            links = "".join(f'<li><a href="#{BlogPublishService._slug(h)}">{html.escape(h)}</a></li>' for h in headings)
+            before.append(f'<nav class="table-of-contents"><h2>Contents</h2><ul>{links}</ul></nav>')
+        takeaways = [html.escape(str(x)) for x in blog.get("key_takeaways", []) if str(x).strip()]
+        if layout.get("key_takeaways") and takeaways:
+            items = "".join(f"<li>{item}</li>" for item in takeaways)
+            before.append(f'<aside class="key-takeaways" style="border-left:4px solid #3b82f6;padding:16px 20px;background:#eff6ff;border-radius:8px;margin:20px 0"><h2>Key Takeaways</h2><ul>{items}</ul></aside>')
+        attribution = image_attribution or {}
+        if attribution.get("kind") != "ai_generated" and attribution.get("kind") != "uploaded" and attribution:
+            title = html.escape(str(attribution.get("title") or "Online image"))
+            source_name = html.escape(str(attribution.get("source_name") or "Image source"))
+            source_url = str(attribution.get("source_url") or "")
+            if source_url.startswith(("https://", "http://")):
+                source = f'<a href="{html.escape(source_url, quote=True)}" rel="noopener noreferrer">{source_name}</a>'
+            else:
+                source = source_name
+            license_note = html.escape(str(attribution.get("license") or "License details not verified; check the source."))
+            before.append(f'<p class="image-attribution"><small>Cover image: {title} — {source}. {license_note}</small></p>')
+        pros_cons = blog.get("pros_cons") or {}
+        pros = [html.escape(str(x)) for x in pros_cons.get("pros", []) if str(x).strip()]
+        cons = [html.escape(str(x)) for x in pros_cons.get("cons", []) if str(x).strip()]
+        if pros or cons:
+            rows = "".join(
+                f"<tr><td>{pros[i] if i < len(pros) else ''}</td><td>{cons[i] if i < len(cons) else ''}</td></tr>"
+                for i in range(max(len(pros), len(cons)))
+            )
+            after.append(f'<section><h2>Pros and Cons</h2><table><thead><tr><th>Pros</th><th>Cons</th></tr></thead><tbody>{rows}</tbody></table></section>')
+        if layout.get("faqs"):
+            faqs = []
+            for item in blog.get("faqs", []):
+                if isinstance(item, dict) and item.get("question") and item.get("answer"):
+                    faqs.append(f'<details><summary>{html.escape(str(item["question"]))}</summary><p>{html.escape(str(item["answer"]))}</p></details>')
+            if faqs:
+                after.append('<section><h2>Frequently Asked Questions</h2>' + "".join(faqs) + "</section>")
+        return "\n".join(before) + rendered_body + "\n" + "\n".join(after)
 
     @staticmethod
     def publish(state) -> dict:
@@ -74,7 +143,7 @@ class BlogPublishService:
             blog = state.blog_content or {}
             title = blog.get("title", state.topic)
             body = BlogCompilerService.recover_markdown_body(blog)
-            body_html = markdown_lib.markdown(body)
+            body_html = BlogPublishService._article_html(blog, body, getattr(state, "cover_image_attribution", {}))
             excerpt = blog.get("meta_description", "")
             tags = blog.get("tags", []) or []
 

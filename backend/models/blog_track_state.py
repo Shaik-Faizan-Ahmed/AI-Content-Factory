@@ -16,6 +16,7 @@ class BlogTrackState:
     mode: str = "review"
     user_id: str = ""
     ai_model: str = "cloud_ai"
+    blog_settings: dict = field(default_factory=dict)
     research: str = ""
     sources: list = field(default_factory=list)
     content_intent_graph: dict = field(default_factory=dict)
@@ -25,5 +26,6 @@ class BlogTrackState:
     blog_content: dict = field(default_factory=dict)
     seo: dict = field(default_factory=dict)
     cover_image_path: str = ""
+    cover_image_attribution: dict = field(default_factory=dict)
     publish_data: dict = field(default_factory=dict)
     last_error: Optional[dict] = None

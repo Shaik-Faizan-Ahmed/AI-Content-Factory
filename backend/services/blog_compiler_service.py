@@ -1,4 +1,5 @@
 import html
+import json
 import re
 import textwrap
 from typing import Optional
@@ -73,6 +74,15 @@ class BlogCompilerService:
                     "additionalProperties": False,
                 },
             },
+            "pros_cons": {
+                "type": "object",
+                "properties": {
+                    "pros": {"type": "array", "items": {"type": "string"}},
+                    "cons": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["pros", "cons"],
+                "additionalProperties": False,
+            },
             "cta_text": {"type": "string"},
             "cta_url": {"type": "string"},
             "closing_question": {"type": "string"},
@@ -81,7 +91,7 @@ class BlogCompilerService:
         "required": [
             "article_type", "title", "meta_description", "target_reader", "angle", "as_of",
             "introduction", "sections", "key_takeaways", "conclusion", "faqs",
-            "cta_text", "cta_url", "closing_question", "tags",
+            "pros_cons", "cta_text", "cta_url", "closing_question", "tags",
         ],
         "additionalProperties": False,
     }
@@ -189,6 +199,8 @@ class BlogCompilerService:
                         rendered = text + "\n\n" + rendered
                 elif kind == "callout":
                     rendered = "\n".join([value for value in [text, *items] if value])
+                    if rendered:
+                        rendered = "> " + rendered.replace("\n", "\n> ")
                 else:
                     # Paragraphs are canonical. Unknown kinds retain their text/items.
                     rendered = "\n\n".join([value for value in [text, *items] if value])
@@ -206,24 +218,9 @@ class BlogCompilerService:
             if heading and rendered_blocks:
                 parts.append("## " + heading + "\n\n" + "\n\n".join(rendered_blocks))
 
-        takeaways = [BlogCompilerService._markdown_text(item) for item in article.get("key_takeaways", [])]
-        takeaways = [item for item in takeaways if item]
-        if takeaways:
-            parts.append("## Key Takeaways\n\n" + "\n".join(f"- {item}" for item in takeaways))
-
         conclusion = BlogCompilerService._markdown_text(article.get("conclusion"))
         if conclusion:
             parts.append("## Conclusion\n\n" + conclusion)
-
-        faqs = [item for item in article.get("faqs", []) if isinstance(item, dict)]
-        faq_blocks = []
-        for faq in faqs:
-            question = BlogCompilerService._markdown_text(faq.get("question"))
-            answer = BlogCompilerService._markdown_text(faq.get("answer"))
-            if question and answer:
-                faq_blocks.append(f"### {question}\n\n{answer}")
-        if faq_blocks:
-            parts.append("## Frequently Asked Questions\n\n" + "\n\n".join(faq_blocks))
 
         cta_text = BlogCompilerService._markdown_text(article.get("cta_text"))
         cta_url = BlogCompilerService._plain_text(article.get("cta_url"))
@@ -273,7 +270,41 @@ class BlogCompilerService:
         return BlogCompilerService.normalize_markdown_body(str(body or ""))
 
     @staticmethod
-    def build(topic: str, cig: dict, research: str, ai_model: str, language: str, sources: Optional[list] = None) -> dict:
+    def build(topic: str, cig: dict, research: str, ai_model: str, language: str,
+              sources: Optional[list] = None, settings: Optional[dict] = None) -> dict:
+        settings = settings or {}
+        article_type = str(settings.get("article_type", "auto") or "auto").strip().lower()
+        title_hint = str(settings.get("suggested_title", "") or "").strip()[:160]
+        audience = str(settings.get("audience", "") or "").strip()[:500]
+        tone = str(settings.get("tone", "auto") or "auto").strip().lower()
+        if tone not in {"auto", "conversational", "professional", "educational", "persuasive", "analytical"}:
+            tone = "auto"
+        length = str(settings.get("length", "standard") or "standard").strip().lower()
+        custom_instructions = str(settings.get("custom_instructions", "") or "").strip()[:3000]
+        requested_layout = {
+            "table_of_contents": bool(settings.get("table_of_contents", True)),
+            "key_takeaways": bool(settings.get("key_takeaways", True)),
+            "faqs": bool(settings.get("faqs", False)),
+            "pros_cons": bool(settings.get("pros_cons", False)),
+            "callouts": bool(settings.get("callouts", False)),
+        }
+        valid_types = {"news", "explainer", "how_to", "opinion", "listicle", "comparison", "review", "profile", "case_study", "interview", "announcement", "evergreen_guide", "other"}
+        if article_type not in valid_types:
+            article_type = "auto"
+        if length not in {"short", "standard", "in_depth"}:
+            length = "standard"
+        word_targets = {
+            "short": {"news": "300-500", "other": "400-600", "default": "400-700"},
+            "standard": {"news": "500-800", "other": "700-1000", "default": "800-1200"},
+            "in_depth": {"news": "800-1200", "other": "1200-1700", "default": "1400-2000"},
+        }
+        word_range = word_targets[length].get(article_type, word_targets[length]["default"])
+        length_instruction = f"Aim for {word_range} words in the article body."
+        if article_type == "auto":
+            length_instruction = (
+                f"Use the {length} depth appropriate to the inferred article type: news {word_targets[length]['news']} words; "
+                f"other types {word_targets[length]['default']} words."
+            )
         ai = AIService(ai_model)
         source_catalog = BlogCompilerService._valid_source_catalog(sources or [])
         source_context = "\n".join(
@@ -301,7 +332,7 @@ Tone: {cig.get('tone', '')}
 Key Points (supporting facts; do not add unsupported details):
 {key_points_text}
 
-Narrative Structure to Follow:
+Shared narrative cues (adapt these to the requested blog article type; do not force a video/script outline onto the article):
 {structure_text}
 
 Keywords to work in naturally when appropriate: {", ".join(cig.get("keywords", []))}
@@ -312,6 +343,32 @@ Research report (factual context):
             content_context = f"Research (factual context; do not invent details):\n{(research or '')[:12000]}"
 
         source_context = source_context[:10000]
+        layout_instructions = "\n".join([
+            f"- Table of contents: {'include navigable section headings in the article structure' if requested_layout['table_of_contents'] else 'do not add a table of contents'}.",
+            f"- Key takeaways: {'return 3-5 concise supported points in key_takeaways' if requested_layout['key_takeaways'] else 'return an empty key_takeaways array'}.",
+            f"- FAQs: {'return 3-5 useful, non-repetitive question/answer pairs' if requested_layout['faqs'] else 'return an empty faqs array'}.",
+            f"- Pros/cons: {'return supported points in pros_cons only for review/comparison types' if requested_layout['pros_cons'] else 'return empty pros_cons arrays'}.",
+            f"- Callouts: {'use callout blocks sparingly for genuinely useful tips or warnings, labeling them Tip or Warning' if requested_layout['callouts'] else 'do not use callout blocks'}.",
+        ])
+        tone_instruction = "Use a suitable clear tone based on the article type." if tone == "auto" else f"Write in a {tone} tone."
+        audience_instruction = audience or (cig.get("audience", "") if isinstance(cig, dict) else "") or "general readers"
+        title_instruction = f"Use this as a headline suggestion; refine its wording if useful while preserving its central promise: {title_hint}" if title_hint else "Create a suitable title from the topic."
+        type_instruction = f"The user selected article type '{article_type}'; follow that type." if article_type != "auto" else "Infer the most suitable article type from the request."
+        custom_instruction = f"Additional user instructions (follow when safe and consistent with facts):\n{custom_instructions}" if custom_instructions else ""
+        length_retry = bool(settings.get("_length_retry"))
+        layout_retry = bool(settings.get("_layout_retry"))
+        previous_draft = settings.get("_previous_draft")
+        length_retry_instruction = ""
+        if isinstance(previous_draft, dict):
+            length_retry_instruction = (
+                "\nThe previous draft was substantially shorter than requested. Revise and expand it to meet the target "
+                "using useful explanation, context, or supported examples; do not add filler or unsupported facts. "
+                "Previous structured draft:\n" + json.dumps(previous_draft, ensure_ascii=False)[:18000]
+            )
+            missing_modules = settings.get("_missing_modules", [])
+            if missing_modules:
+                length_retry_instruction += " Also provide these enabled layout elements, which were missing: " + ", ".join(missing_modules) + "."
+
         prompt = f"""You are a careful blog writer. The request may ask for news, an explainer,
 how-to, opinion, listicle, comparison, review, profile, case study, interview,
 announcement, evergreen guide, or another type. Infer the most suitable type
@@ -319,6 +376,13 @@ and write that type; do not force every post into a how-to or the same outline.
 
 Language: {language}
 Topic: {topic}
+Article type: {type_instruction}
+Suggested title: {title_instruction}
+Audience: Write for {audience_instruction}.
+Tone: {tone_instruction}
+Length: {length_instruction} Match depth to the article type; do not pad.
+{custom_instruction}
+{length_retry_instruction}
 
 {content_context}
 
@@ -334,6 +398,7 @@ Rules:
 - Choose sections and ordered block kinds that suit the request. Use paragraphs, bullets, numbered steps, quotes, callouts, and comparisons only when they help.
 - Keep paragraphs readable (usually 2-4 sentences), while honoring an explicit requested length or format.
 - Conclusion, takeaways, FAQs, CTA, closing question, and as-of date are optional. Leave irrelevant fields empty; never add generic filler to satisfy a template.
+{layout_instructions}
 - For news/current events, set as_of only when the date is supplied in context, use source-backed facts, and cite relevant source IDs. Do not present old information as current.
 - For opinions, distinguish viewpoint from established fact. For reviews/comparisons, use supplied criteria/evidence. For how-to posts, give actionable steps when requested.
 - Cite supplied sources with IDs in the relevant block's source_refs. With no supplied sources, use no citations or invented links.
@@ -356,6 +421,7 @@ Return ONLY valid JSON with exactly these fields. Use empty strings/arrays for i
     "key_takeaways": [],
     "conclusion": "... or empty",
     "faqs": [],
+    "pros_cons": {{"pros": [], "cons": []}},
     "cta_text": "... or empty",
     "cta_url": "... or empty; only a URL supplied in the request",
     "closing_question": "... or empty",
@@ -420,8 +486,23 @@ Return ONLY valid JSON. No markdown fences, no preamble.
             blog["key_takeaways"] = []
         if not isinstance(blog.get("faqs"), list):
             blog["faqs"] = []
+        blog["faqs"] = [
+            {
+                "question": BlogCompilerService._plain_text(item.get("question")),
+                "answer": BlogCompilerService._plain_text(item.get("answer")),
+            }
+            for item in blog["faqs"]
+            if isinstance(item, dict)
+            and BlogCompilerService._plain_text(item.get("question"))
+            and BlogCompilerService._plain_text(item.get("answer"))
+        ]
+        if not isinstance(blog.get("pros_cons"), dict):
+            blog["pros_cons"] = {"pros": [], "cons": []}
+        for field in ("pros", "cons"):
+            values = blog["pros_cons"].get(field, [])
+            blog["pros_cons"][field] = [BlogCompilerService._plain_text(v) for v in values if isinstance(v, str)] if isinstance(values, list) else []
 
-        blog["article_type"] = str(blog.get("article_type") or "other").strip().lower()
+        blog["article_type"] = article_type if article_type != "auto" else str(blog.get("article_type") or "other").strip().lower()
         allowed_types = {
             "news", "explainer", "how_to", "opinion", "listicle", "comparison",
             "review", "profile", "case_study", "interview", "announcement",
@@ -429,13 +510,23 @@ Return ONLY valid JSON. No markdown fences, no preamble.
         }
         if blog["article_type"] not in allowed_types:
             blog["article_type"] = "other"
-        blog["title"] = BlogCompilerService._plain_text(str(blog.get("title") or topic))
+        blog["title"] = BlogCompilerService._plain_text(str(blog.get("title") or title_hint or topic))
+        blog["suggested_title"] = title_hint
         blog["meta_description"] = BlogCompilerService._plain_text(str(blog.get("meta_description") or ""))
         blog["tags"] = [str(tag).strip() for tag in blog["tags"] if str(tag).strip()]
         for field in ("target_reader", "angle", "as_of", "introduction", "conclusion", "cta_text", "cta_url", "closing_question"):
             blog[field] = BlogCompilerService._plain_text(blog.get(field))
         blog["key_takeaways"] = [BlogCompilerService._plain_text(item) for item in blog["key_takeaways"]]
         blog["key_takeaways"] = [item for item in blog["key_takeaways"] if item]
+        if not requested_layout["key_takeaways"]:
+            blog["key_takeaways"] = []
+        if not requested_layout["faqs"]:
+            blog["faqs"] = []
+        if not requested_layout["pros_cons"] or blog["article_type"] not in {"review", "comparison"}:
+            blog["pros_cons"] = {"pros": [], "cons": []}
+        if not requested_layout["callouts"]:
+            for section in blog["sections"]:
+                section["blocks"] = [block for block in section["blocks"] if str(block.get("kind", "")).lower() != "callout"]
         # A CTA becomes a clickable link only when the user explicitly supplied
         # that URL in the topic/request. Model-generated destinations are never trusted.
         request_urls = {
@@ -443,6 +534,7 @@ Return ONLY valid JSON. No markdown fences, no preamble.
             for url in re.findall(r"https?://[^\s<>]+", topic or "")
         }
         blog["body"] = BlogCompilerService._assemble_markdown(blog, source_catalog, request_urls)
+        blog["layout"] = requested_layout
         blog["citation_catalog"] = source_catalog
         blog["sources_used"] = [
             source_catalog[source_id]
@@ -470,5 +562,38 @@ Return ONLY valid JSON. No markdown fences, no preamble.
                 f"Blog compiler returned an incomplete article ({word_count} words or missing core content). "
                 "The content stage must be regenerated before publishing."
             )
+
+        effective_word_range = word_targets[length].get(blog["article_type"], word_targets[length]["default"])
+        minimum_words = int(effective_word_range.split("-")[0])
+        missing_modules = []
+        if requested_layout["key_takeaways"] and not blog["key_takeaways"]:
+            missing_modules.append("key takeaways")
+        if requested_layout["faqs"] and not blog["faqs"]:
+            missing_modules.append("FAQ question-and-answer pairs")
+        if requested_layout["pros_cons"] and blog["article_type"] in {"review", "comparison"}:
+            if not blog["pros_cons"]["pros"] or not blog["pros_cons"]["cons"]:
+                missing_modules.append("supported pros and cons")
+        if (word_count < minimum_words or missing_modules) and not length_retry and not layout_retry:
+            retry_settings = dict(settings)
+            retry_settings["_length_retry"] = True
+            retry_settings["_layout_retry"] = True
+            retry_settings["_missing_modules"] = missing_modules
+            retry_settings["_previous_draft"] = blog
+            return BlogCompilerService.build(
+                topic=topic, cig=cig, research=research, ai_model=ai_model,
+                language=language, sources=sources, settings=retry_settings,
+            )
+        if missing_modules:
+            raise ValueError(
+                "The blog generator could not produce the enabled layout elements: "
+                + ", ".join(missing_modules) + ". Regenerate the Blog content stage."
+            )
+        blog["requested_length"] = length
+        blog["target_word_range"] = effective_word_range
+        blog["word_count"] = word_count
+        blog["length_warning"] = (
+            f"Generated article has {word_count} words; requested range is {effective_word_range}."
+            if word_count < minimum_words else ""
+        )
 
         return blog

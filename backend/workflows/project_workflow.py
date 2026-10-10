@@ -76,6 +76,7 @@ class ProjectWorkflow:
             mode=state.mode,
             user_id=state.user_id,
             ai_model=state.ai_model,
+            blog_settings=state.blog_settings or {},
             research=state.research,
             sources=state.sources,
             content_intent_graph=state.content_intent_graph,

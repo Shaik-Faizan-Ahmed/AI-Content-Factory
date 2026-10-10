@@ -152,6 +152,9 @@ export default function GenerateProjectPage() {
                                 custom_script:      ps.customScript || null,
                             },
                         })
+                    } else if (fmt === "blog") {
+                        const bs = config.blogSettings
+                        await addFormatToProject(targetProjectId, "blog", { blog_settings: toBlogSettingsPayload(bs) })
                     } else {
                         await addFormatToProject(targetProjectId, fmt)
                     }
@@ -160,6 +163,7 @@ export default function GenerateProjectPage() {
             } else {
                 const vs = config.videoSettings
                 const ps = config.podcastSettings
+                const bs = config.blogSettings
                 const payload = {
                     topic,
                     formats: selectedFormats,
@@ -181,6 +185,7 @@ export default function GenerateProjectPage() {
                         conversation_style: ps.conversationStyle,
                         custom_script:      ps.customScript || null,
                     } : null,
+                    blog_settings: selectedFormats.includes("blog") ? toBlogSettingsPayload(bs) : null,
                 }
                 const result = await createProject(payload)
                 navigate(`/projects/${result.project_id}/workspace`)
@@ -256,6 +261,7 @@ export default function GenerateProjectPage() {
                                     const selected = selectedFormats.includes(f.key)
                                     const disabled = !f.available || alreadyExists
                                     const isVideoConfigured = f.key === "video" && config.videoSettings.configured
+                                    const isBlogConfigured = f.key === "blog" && config.blogSettings.configured
                                     return (
                                         <div
                                             key={f.key}
@@ -335,6 +341,18 @@ export default function GenerateProjectPage() {
                                                     </button>
                                                 )
                                             })()}
+                                            {f.available && selected && f.key === "blog" && (
+                                            <button
+                                            onClick={e => { e.stopPropagation(); navigate("/generate/blog") }}
+                                            style={{
+                                            padding: "4px 10px", fontSize: "11px", fontWeight: "600",
+                                            color: isBlogConfigured ? "#16a34a" : "#1a1a1a",
+                                            background: isBlogConfigured ? "rgba(22,163,74,0.08)" : "#f3f3f3",
+                                            border: isBlogConfigured ? "1px solid rgba(22,163,74,0.35)" : "1px solid #e5e5e5",
+                                            borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap",
+                                            }}
+                                            >{isBlogConfigured ? "Configured ✓" : "Configure"}</button>
+                                            )}
                                         </div>
                                     )
                                 })}
@@ -370,7 +388,8 @@ export default function GenerateProjectPage() {
                                 (!addFormatMode && !topic.trim()) ||
                                 (addFormatMode && selectedFormats.length === 0) ||
                                 (addFormatMode && selectedFormats.includes("video") && !config.videoSettings.configured) ||
-                                (addFormatMode && selectedFormats.includes("podcast") && !config.podcastSettings.configured)
+                                (addFormatMode && selectedFormats.includes("podcast") && !config.podcastSettings.configured) ||
+                                (addFormatMode && selectedFormats.includes("blog") && !config.blogSettings.configured)
                             }
                             style={{
                                 width: "100%",
@@ -394,6 +413,11 @@ export default function GenerateProjectPage() {
                         {addFormatMode && selectedFormats.includes("podcast") && !config.podcastSettings.configured && (
                             <p style={{ fontSize: "11px", color: "#c0392b", margin: "8px 0 0 0" }}>
                                 Click "Configure" on Podcast above before adding it.
+                            </p>
+                        )}
+                        {addFormatMode && selectedFormats.includes("blog") && !config.blogSettings.configured && (
+                            <p style={{ fontSize: "11px", color: "#c0392b", margin: "8px 0 0 0" }}>
+                                Click "Configure" on Blog above before adding it.
                             </p>
                         )}
                     </div>
@@ -457,4 +481,25 @@ function Label({ children }) {
             {children}
         </div>
     )
+}
+
+function toBlogSettingsPayload(settings) {
+    return {
+        article_type: settings.articleType,
+        suggested_title: settings.suggestedTitle,
+        audience: settings.audience,
+        tone: settings.tone,
+        length: ["short", "standard", "in_depth"][settings.length] || "standard",
+        custom_instructions: settings.customInstructions,
+        table_of_contents: settings.tableOfContents,
+        key_takeaways: settings.keyTakeaways,
+        faqs: settings.faqs,
+        pros_cons: settings.prosCons,
+        callouts: settings.callouts,
+        image_mode: settings.imageMode,
+        image_data: settings.imageData,
+        image_url: settings.imageUrl,
+        image_search_query: settings.imageQuery,
+        image_attribution: settings.imageAttribution,
+    }
 }

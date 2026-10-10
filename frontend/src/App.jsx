@@ -9,6 +9,7 @@ import DashboardPage             from "./pages/DashboardPage"
 import GenerateProjectPage       from "./pages/GenerateProjectPage"
 import GenerateVideoSettingsPage    from "./pages/GenerateVideoSettingsPage"
 import GeneratePodcastSettingsPage  from "./pages/GeneratePodcastSettingsPage"
+import GenerateBlogSettingsPage     from "./pages/GenerateBlogSettingsPage"
 import ProjectWorkspacePage      from "./pages/ProjectWorkspacePage"
 import ProjectDetailsPage        from "./pages/ProjectDetailsPage"
 import ProjectsPage              from "./pages/ProjectsPage"
@@ -22,8 +23,7 @@ function ProtectedRoute({ children }) {
 }
 
 // Wraps the whole /generate flow in one ProjectConfigProvider instance so
-// state (topic, shared settings, videoSettings) survives navigating between
-// /generate and /generate/video and back.
+// shared state and per-format configuration survive navigation between pages.
 function GenerateFlowLayout() {
     return (
         <ProtectedRoute>
@@ -48,6 +48,7 @@ function AppRoutes() {
                 <Route index  element={<GenerateProjectPage />} />
                 <Route path="video"   element={<GenerateVideoSettingsPage />} />
                 <Route path="podcast" element={<GeneratePodcastSettingsPage />} />
+                <Route path="blog" element={<GenerateBlogSettingsPage />} />
             </Route>
 
             <Route path="/projects"  element={<ProtectedRoute><ProjectsPage /></ProtectedRoute>} />

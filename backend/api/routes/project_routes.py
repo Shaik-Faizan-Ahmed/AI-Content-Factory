@@ -2,7 +2,7 @@ import json
 import shutil
 import asyncio
 from dataclasses import asdict
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import List
@@ -20,6 +20,7 @@ from services.project_status_service import ProjectStatusService
 from workflows.project_workflow import ProjectWorkflow
 from services.blog_full_state_service import BlogFullStateService
 from services.blog_compiler_service import BlogCompilerService
+from services.blog_images_service import BlogImagesService
 from services.social_full_state_service import SocialFullStateService
 from services.podcast_full_state_service import PodcastFullStateService
 from services.podcast_publish_service import PodcastPublishService
@@ -36,6 +37,18 @@ router = APIRouter()
 BASE_URL = "http://localhost:8000"
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 STORAGE_DIR = BACKEND_DIR / "storage"
+
+
+@router.get("/blog/images/search")
+def search_blog_cover_images(
+    query: str = Query(min_length=2, max_length=200),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return {"results": BlogImagesService.search_images(query)}
+    except Exception as e:
+        print(f"[BlogImageSearch] Search failed: {e}")
+        raise HTTPException(status_code=502, detail="Image search failed. Check the image-search service configuration and try again.")
 
 VALID_STATE_FIELDS = set(ProjectState.__dataclass_fields__.keys())
 
@@ -110,7 +123,13 @@ def create_project(
         aspect_ratio=request.aspect_ratio,
         user_id=current_user.id,
         podcast_settings=request.podcast_settings,
+        blog_settings=request.blog_settings,
     )
+    if "blog" in formats and state.blog_settings:
+        try:
+            state.blog_settings = BlogImagesService.prepare_uploaded_cover(state.project_id, state.blog_settings)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
     ProjectRegistryService.register_project(
         project_id=state.project_id,
         topic=state.topic,
@@ -335,6 +354,7 @@ class AddFormatRequest(BaseModel):
     # Same shape as CreateProjectRequest.podcast_settings:
     # {num_hosts, host_voices, duration, conversation_style, custom_script}
     podcast_settings: dict | None = None
+    blog_settings: dict | None = None
 
 
 class TrackContinueRequest(BaseModel):
@@ -419,6 +439,13 @@ def add_format_track(
     if not state_data.get("research"):
         raise HTTPException(status_code=400, detail="Research has not completed yet — wait for the project to finish before adding a format.")
 
+    blog_settings = body.blog_settings or {}
+    if fmt == "blog":
+        try:
+            blog_settings = BlogImagesService.prepare_uploaded_cover(project_id, blog_settings)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     # Create FormatTrack row immediately so the workspace sees it.
     # Video is the one exception — it isn't a FormatTrack row; it lives on
     # the Project row itself (predates the multi-track model), and
@@ -442,6 +469,7 @@ def add_format_track(
             mode=state_data.get("mode", "review"),
             user_id=current_user.id,
             ai_model=state_data.get("ai_model", "cloud_ai"),
+            blog_settings=blog_settings,
             research=state_data.get("research", ""),
             sources=state_data.get("sources", []),
             content_intent_graph=state_data.get("content_intent_graph", {}),

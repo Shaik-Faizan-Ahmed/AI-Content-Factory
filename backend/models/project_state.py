@@ -40,3 +40,4 @@ class ProjectState:
     # Per-format settings passed through from /generate
     # podcast_settings: {num_hosts, host_voices, duration, conversation_style, custom_script}
     podcast_settings: Optional[dict] = None
+    blog_settings: Optional[dict] = None

@@ -26,6 +26,26 @@ const DEFAULT_PODCAST_SETTINGS = {
     configured:        false,
 }
 
+const DEFAULT_BLOG_SETTINGS = {
+    articleType: "auto",
+    suggestedTitle: "",
+    audience: "",
+    tone: "auto",
+    length: 1,
+    customInstructions: "",
+    tableOfContents: true,
+    keyTakeaways: true,
+    faqs: false,
+    prosCons: false,
+    callouts: false,
+    imageMode: "generate",
+    imageData: "",
+    imageUrl: "",
+    imageQuery: "",
+    imageAttribution: null,
+    configured: false,
+}
+
 const DEFAULT_STATE = {
     topic:            "",
     formats:          ["video"],
@@ -35,6 +55,7 @@ const DEFAULT_STATE = {
     language:         "English",
     videoSettings:    DEFAULT_VIDEO_SETTINGS,
     podcastSettings:  DEFAULT_PODCAST_SETTINGS,
+    blogSettings:     DEFAULT_BLOG_SETTINGS,
     addFormatMode:    false,
     targetProjectId:  null,
 }
@@ -60,10 +81,17 @@ export function ProjectConfigProvider({ children }) {
         }))
     }
 
+    const updateBlogSettings = (patch) => {
+        setConfig((prev) => ({
+            ...prev,
+            blogSettings: { ...prev.blogSettings, ...patch, configured: true },
+        }))
+    }
+
     const resetConfig = () => setConfig(DEFAULT_STATE)
 
     return (
-        <ProjectConfigContext.Provider value={{ config, updateConfig, updateVideoSettings, updatePodcastSettings, resetConfig }}>
+        <ProjectConfigContext.Provider value={{ config, updateConfig, updateVideoSettings, updatePodcastSettings, updateBlogSettings, resetConfig }}>
             {children}
         </ProjectConfigContext.Provider>
     )
