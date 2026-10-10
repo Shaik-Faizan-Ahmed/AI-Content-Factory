@@ -287,6 +287,15 @@ New blog content uses a flexible structured envelope: article type is user-selec
 ### Blog Configure settings (implemented; awaiting live generation checks)
 Blog now has a dedicated Configure page parallel to Video. It collects article type, suggested headline, audience, tone, type-aware length (with one retry for short output), free-text instructions, layout modules (TOC, takeaways, FAQs, applicable pros/cons, callouts), and cover-image mode (AI, upload, online search, skip). Settings flow through the generation request into `BlogTrackState`; enabled modules are returned as structured fields and rendered in app preview, HTML download, and WordPress output. Topic and shared language/AI/mode settings are not duplicated. Online image search applies a reuse-rights filter, preserves source/license notes, and validates the selected result again before download. User-side generation checks remain needed.
 
+### Future enhancement: long-form blog depth and research transparency (non-urgent)
+The Mughal history generation showed that an In-depth request can still produce a very short article: the saved project requested 1,400–2,000 words but produced 216. The compiler retried once and recorded a shortfall warning, while publishing still allowed the post. The project also had no retrieved source records, so research fell back to model knowledge. This is a quality improvement to schedule when convenient, not an emergency or a blocker for current work.
+
+- [ ] Improve long-form generation with an article-type-aware outline and section-level depth targets, so broad topics receive meaningful coverage instead of a few thin sections.
+- [ ] Make shortfall handling explicit: show the requested range and actual count, then consider another expansion pass or a clear warning/confirmation before publishing an article that materially misses its selected length.
+- [ ] Surface research availability and source coverage. When retrieval returns no sources, make the fallback to model knowledge clear and avoid presenting unverified references as retrieved sources.
+- [ ] Record the actual provider used for each generation (Ollama or Gemini), including fallback events, so quality issues can be diagnosed against the model that produced the draft.
+- [ ] Verify the improvement with in-depth posts across local and cloud model paths, including a broad historical topic and a short news item to ensure type-appropriate length remains intact.
+
 ### Aspect ratio selected but not sent to backend (audited, found already fixed)
 Re-checked while building the Social format: `CreateProjectRequest` already has `aspect_ratio: str = "16:9"`, `create_project()` already passes it into `ProjectState`, and `GenerateProjectPage.handleGenerate()`'s payload already includes `aspect_ratio: vs.aspectRatio`. This item as originally written is stale — the wiring described as missing is actually present. Leaving this note rather than deleting it so nobody re-"fixes" it blind; if a vertical video still comes out 16:9, the bug is elsewhere (worth re-verifying live, since this was corrected by inspection, not by a live test run).
 

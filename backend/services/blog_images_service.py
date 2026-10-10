@@ -55,11 +55,40 @@ class BlogImagesService:
             return str(output_path), {"kind": "uploaded"}
         if mode == "web":
             image_url = settings.get("image_url", "")
-            if not image_url:
-                raise ValueError("Choose an online image before generating the blog.")
-            query = settings.get("image_search_query") or title or topic
-            RealImageService.fetch_selected(query, image_url, output_path)
-            return str(output_path), attribution
+            if image_url:
+                # Support projects created with the previous choose-an-image UI.
+                query = settings.get("image_search_query") or title or topic
+                RealImageService.fetch_selected(query, image_url, output_path)
+                return str(output_path), attribution
+
+            queries = settings.get("image_search_queries") or []
+            if isinstance(queries, str):
+                queries = [queries]
+            if not queries and settings.get("image_search_query"):
+                queries = [settings["image_search_query"]]
+            if not queries:
+                queries = [topic]
+
+            failures = []
+            unique_queries = dict.fromkeys(str(item).strip() for item in queries if str(item).strip())
+            for query in list(unique_queries)[:8]:
+                try:
+                    candidates = RealImageService.search_images(query, limit=8)
+                except Exception as e:
+                    failures.append(f"{query}: {e}")
+                    continue
+                for candidate in candidates[:3]:
+                    try:
+                        RealImageService.fetch_selected(query, candidate["image_url"], output_path)
+                        return str(output_path), candidate
+                    except Exception as e:
+                        failures.append(f"{query}: {e}")
+
+            detail = "; ".join(failures[-3:])
+            message = "No usable reuse-filtered cover image was found for the saved search phrases."
+            if detail:
+                message += f" {detail}"
+            raise ValueError(message)
 
         try:
             prompt = f"Editorial blog cover image. {title or topic}. Clean, professional, magazine style. No text. No watermark."

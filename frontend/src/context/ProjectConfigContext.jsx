@@ -40,8 +40,7 @@ const DEFAULT_BLOG_SETTINGS = {
     callouts: false,
     imageMode: "generate",
     imageData: "",
-    imageUrl: "",
-    imageQuery: "",
+    imageQueries: [],
     imageAttribution: null,
     configured: false,
 }

@@ -498,8 +498,6 @@ function toBlogSettingsPayload(settings) {
         callouts: settings.callouts,
         image_mode: settings.imageMode,
         image_data: settings.imageData,
-        image_url: settings.imageUrl,
-        image_search_query: settings.imageQuery,
-        image_attribution: settings.imageAttribution,
+        image_search_queries: settings.imageQueries,
     }
 }
