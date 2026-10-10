@@ -3,11 +3,28 @@ import { useParams, useNavigate } from "react-router-dom"
 import Navbar from "../components/Navbar"
 import {
     getProject, getProjectTracks, getTrackState,
-    republishProject, republishTrack,
+    republishProject, republishTrack, downloadPodcast,
 } from "../services/projectService"
 
 const FORMAT_LABEL = { video: "Video", blog: "Blog", podcast: "Podcast", social: "Social", presentation: "Presentation" }
 const FORMAT_ICON  = { video: "▶", blog: "✍", podcast: "🎙", social: "◈", presentation: "▣" }
+
+// One badge color per podcast host. Script turns carry host numbers 1-3
+// (older scripts used "A"/"B", which still maps to the same slots).
+const HOST_BADGE = [
+    { bg: "rgb(12,12,12)", fg: "#fff" },
+    { bg: "#e5e5e5",       fg: "#555" },
+    { bg: "#3b82f6",       fg: "#fff" },
+]
+
+function hostBadge(host) {
+    let idx = Number(host) - 1
+    if (Number.isNaN(idx) && typeof host === "string" && /^[A-C]$/i.test(host)) {
+        idx = host.toUpperCase().charCodeAt(0) - 65
+    }
+    if (!Number.isInteger(idx) || idx < 0) idx = 0
+    return HOST_BADGE[idx % HOST_BADGE.length]
+}
 
 function isTrackDone(t) {
     return t.status === "completed" || t.status === "published"
@@ -61,6 +78,7 @@ export default function ProjectDetailsPage() {
             if (trackStates.video) jobs.push(republishProject(id, ["youtube"]))
             if (trackStates.blog)  jobs.push(republishTrack(id, "blog"))
             if (trackStates.social) jobs.push(republishTrack(id, "social"))
+            if (trackStates.podcast) jobs.push(republishTrack(id, "podcast"))
 
             const results = await Promise.allSettled(jobs)
             const failures = results.filter(r => r.status === "rejected")
@@ -75,10 +93,13 @@ export default function ProjectDetailsPage() {
 
             const proj = await getProject(id)
             setProject(proj)
+            const trackData = await getProjectTracks(id)
+            setTracks(trackData.tracks ?? trackData)
             const refreshed = {}
             if (trackStates.video) refreshed.video = await getTrackState(id, "video")
             if (trackStates.blog)  refreshed.blog  = await getTrackState(id, "blog")
             if (trackStates.social) refreshed.social = await getTrackState(id, "social")
+            if (trackStates.podcast) refreshed.podcast = await getTrackState(id, "podcast")
             setTrackStates(prev => ({ ...prev, ...refreshed }))
         } catch (e) {
             setRepublishResult({ success: false, error: e?.response?.data?.detail ?? "Re-publish failed." })
@@ -87,7 +108,12 @@ export default function ProjectDetailsPage() {
         }
     }
 
-    const handleDownloadAll = () => {
+    const handlePodcastDownload = async () => {
+        try { await downloadPodcast(id) }
+        catch (e) { console.error("Podcast download failed", e) }
+    }
+
+    const handleDownloadAll = async () => {
         const urls = []
         if (trackStates.video?.video_url) urls.push(trackStates.video.video_url)
         if (trackStates.video?.thumbnail_urls?.length) urls.push(...trackStates.video.thumbnail_urls)
@@ -100,6 +126,13 @@ export default function ProjectDetailsPage() {
             a.click()
             a.remove()
         })
+
+        // Podcast has no video_url -- its MP3 comes from the authenticated
+        // download endpoint, same as the single "Download MP3" button.
+        if (trackStates.podcast) {
+            try { await downloadPodcast(id) }
+            catch (e) { console.error("Podcast download failed", e) }
+        }
     }
 
     if (loading) return (
@@ -126,7 +159,7 @@ export default function ProjectDetailsPage() {
         ...Object.entries(socialState?.publish_data?.platforms ?? {}).map(([platform, url]) => [`${platform} (Shorts)`, url]),
     ].filter(([, url]) => !!url)
 
-    const isPublished  = publishedEntries.length > 0
+    const isPublished  = publishedEntries.length > 0 || tracks.some(t => t.status === "published")
     const statusLabel  = isPublished ? "Published"
         : (doneTracks.length === tracks.length && tracks.length > 0 ? "Ready" : "Generating")
     const statusColor  = isPublished ? "#16a34a"
@@ -349,7 +382,11 @@ export default function ProjectDetailsPage() {
                             </div>
 
                             {/* Output content */}
-                            <FormatOutput format={activeFormat} state={trackStates[activeFormat]} />
+                            <FormatOutput
+                                format={activeFormat}
+                                state={trackStates[activeFormat]}
+                                onPodcastDownload={handlePodcastDownload}
+                            />
 
                             {/* Analytics */}
                             {activeFormat === "video" && (
@@ -386,34 +423,66 @@ export default function ProjectDetailsPage() {
     )
 }
 
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&(?!(?:amp|lt|gt|quot|#39);)/g, "&amp;")
+        .replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+}
+
 function simpleMarkdownToHtml(md) {
-    // Lightweight, good-enough conversion for the "Download HTML" action —
-    // not a full CommonMark parser, just headers/bold/italic/paragraphs,
-    // which is all BlogAgent's output actually uses.
-    const escaped = (md || "")
-        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    // Render only the small, deterministic Markdown vocabulary assembled by
+    // BlogCompilerService. Source text is escaped before adding HTML elements.
+    const escaped = escapeHtml(md || "")
     const withInline = escaped
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(/\*(.+?)\*/g, "<em>$1</em>")
     const lines = withInline.split("\n")
     const html = []
     let paragraph = []
+    let listItems = []
+    let listType = "ul"
     const flush = () => {
         if (paragraph.length) {
             html.push(`<p>${paragraph.join(" ")}</p>`)
             paragraph = []
         }
     }
+    const flushList = () => {
+        if (listItems.length) {
+            html.push(`<${listType}>\n${listItems.map(item => `<li>${item}</li>`).join("\n")}\n</${listType}>`)
+            listItems = []
+        }
+    }
     for (const line of lines) {
         const trimmed = line.trim()
-        if (!trimmed) { flush(); continue }
+        if (!trimmed) { flush(); flushList(); continue }
+        const listItem = trimmed.match(/^[-*+]\s+(.*)/)
+        const numberedItem = trimmed.match(/^\d+[.)]\s+(.*)/)
+        if (listItem || numberedItem) {
+            flush()
+            const nextType = numberedItem ? "ol" : "ul"
+            if (listItems.length && listType !== nextType) flushList()
+            listType = nextType
+            listItems.push((listItem || numberedItem)[1])
+            continue
+        }
+        flushList()
+        if (trimmed.startsWith("> ")) {
+            flush()
+            html.push(`<blockquote><p>${trimmed.slice(2)}</p></blockquote>`)
+            continue
+        }
         const h2 = trimmed.match(/^##\s+(.*)/)
+        const h3 = trimmed.match(/^###\s+(.*)/)
         const h1 = trimmed.match(/^#\s+(.*)/)
         if (h2) { flush(); html.push(`<h2>${h2[1]}</h2>`); continue }
+        if (h3) { flush(); html.push(`<h3>${h3[1]}</h3>`); continue }
         if (h1) { flush(); html.push(`<h1>${h1[1]}</h1>`); continue }
         paragraph.push(trimmed)
     }
     flush()
+    flushList()
     return html.join("\n")
 }
 
@@ -430,8 +499,10 @@ function BlogActions({ state }) {
 
     const downloadHtml = () => {
         const title = state.blog_content?.title || "blog-post"
+        const escapedTitle = escapeHtml(title)
+        const escapedDescription = escapeHtml(state.blog_content?.meta_description || "")
         const bodyHtml = simpleMarkdownToHtml(state.blog_content?.body)
-        const doc = `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>${title}</title></head><body>\n<h1>${title}</h1>\n${state.blog_content?.meta_description ? `<p><em>${state.blog_content.meta_description}</em></p>\n` : ""}${bodyHtml}\n</body></html>`
+        const doc = `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>${escapedTitle}</title><meta name="description" content="${escapedDescription}"></head><body>\n<h1>${escapedTitle}</h1>\n${escapedDescription ? `<p><em>${escapedDescription}</em></p>\n` : ""}${bodyHtml}\n</body></html>`
         const blob = new Blob([doc], { type: "text/html" })
         const url = URL.createObjectURL(blob)
         const a = document.createElement("a")
@@ -471,7 +542,7 @@ function BlogActions({ state }) {
     )
 }
 
-function FormatOutput({ format, state }) {
+function FormatOutput({ format, state, onPodcastDownload }) {
     if (!state) return (
         <div style={{ color: "#ccc", fontSize: "13px" }}>No output available.</div>
     )
@@ -501,6 +572,11 @@ function FormatOutput({ format, state }) {
                 {state.cover_image_url && (
                     <img src={state.cover_image_url} alt="" style={{ width: "100%", maxHeight: "320px", objectFit: "cover", borderRadius: "10px", marginBottom: "22px" }} />
                 )}
+                {state.blog_content?.article_type && (
+                    <div style={{ display: "inline-block", marginBottom: "10px", padding: "4px 9px", borderRadius: "999px", background: "#f3f4f6", color: "#555", fontSize: "11px", fontWeight: "700", textTransform: "capitalize" }}>
+                        {state.blog_content.article_type.replace(/_/g, " ")}
+                    </div>
+                )}
                 <div style={{ fontSize: "22px", fontWeight: "700", color: "#1a1a1a", marginBottom: state.blog_content?.meta_description ? "8px" : "16px", lineHeight: 1.3 }}>
                     {state.blog_content?.title}
                 </div>
@@ -509,9 +585,17 @@ function FormatOutput({ format, state }) {
                         {state.blog_content.meta_description}
                     </div>
                 )}
-                <div style={{ fontSize: "15px", lineHeight: 1.85, color: "#444", whiteSpace: "pre-wrap" }}>
-                    {state.blog_content?.body}
-                </div>
+                {state.blog_content?.body ? (
+                    <div
+                        className="blog-article-body"
+                        style={{ fontSize: "15px", lineHeight: 1.85, color: "#444" }}
+                        dangerouslySetInnerHTML={{ __html: simpleMarkdownToHtml(state.blog_content.body) }}
+                    />
+                ) : (
+                    <div style={{ padding: "16px", color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: "8px" }}>
+                        This blog has no usable article body. Regenerate the Blog content stage before publishing or downloading it.
+                    </div>
+                )}
                 {state.blog_content?.tags?.length > 0 && (
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "24px" }}>
                         {state.blog_content.tags.map(tag => (
@@ -540,13 +624,12 @@ function FormatOutput({ format, state }) {
             <div>
                 <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
                     {mp3Url && (
-                        <a
-                            href={mp3Url}
-                            download
+                        <button
+                            onClick={onPodcastDownload}
                             style={{ padding: "7px 14px", fontSize: "12.5px", fontWeight: "600", color: "#1a1a1a", background: "#f3f3f3", border: "1px solid #e5e5e5", borderRadius: "999px", textDecoration: "none" }}
                         >
                             ⬇ Download MP3
-                        </a>
+                        </button>
                     )}
                 </div>
                 <div style={{ background: "#fff", border: "1px solid #ececec", borderRadius: "14px", padding: "28px 32px" }}>
@@ -589,8 +672,8 @@ function FormatOutput({ format, state }) {
                                             width: "24px",
                                             height: "24px",
                                             borderRadius: "50%",
-                                            background: turn.host === "A" ? "rgb(12,12,12)" : "#e5e5e5",
-                                            color: turn.host === "A" ? "#fff" : "#555",
+                                            background: hostBadge(turn.host).bg,
+                                            color: hostBadge(turn.host).fg,
                                             fontSize: "11px",
                                             fontWeight: "700",
                                             display: "flex",

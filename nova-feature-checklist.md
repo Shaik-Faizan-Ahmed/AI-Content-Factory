@@ -25,13 +25,13 @@ Status legend: `[x]` done · `[~]` partially done / needs fixing · `[ ]` not st
 - [ ] Prompt A/B testing
 - [ ] Quality scoring before showing output to user
 - [ ] Automatic prompt improvement from regeneration signals
-- [ ] **Planned — schema-constrained structured output** (not yet built; see discussion below): `AIService.generate()` gains an optional `schema` param, threaded through to native structured-output modes on both engines instead of plain-text generation + hope-based parsing.
+- [~] **Schema-constrained structured output** — Ollama/Gemini schema-generation plumbing is implemented, and PodcastScriptService uses it. Other structured call sites (CIG, blog, SEO, scene planning) still rely on plain-text generation and parsing; migrate them individually.
 
 ### Why: plain-text generation + parsing is fundamentally unreliable for structured output
 
-Surfaced while debugging the Podcast "0 turns parsed" bug (see Known Issues), but the root cause isn't podcast-specific — it affects every structured call in the app (CIG, blog content, podcast script, scene planning, SEO): every one of these currently sends a prompt that *asks* the model to respond in a specific JSON shape, gets back a plain string, and then tries to parse that string after the fact. When the model complies, this works fine. When it doesn't — which happens more often on local/smaller models, and especially on creative/atmospheric topics that pull the model toward narrative prose instead of structured formatting — the only defense is better and better after-the-fact parsing, which can reduce how *often* generation fails but can never eliminate it, because the real problem happens before parsing even starts.
+Surfaced while debugging the Podcast "0 turns parsed" bug (see Known Issues). Podcast script generation now requests schema-constrained output, but the same reliability risk remains at other structured call sites (CIG, blog content, scene planning, SEO) that still ask for JSON in a prompt and parse a plain-text response afterward. When those models do not follow the requested shape, lenient parsing can help but cannot guarantee valid structure.
 
-**Why a stronger prompt instruction doesn't fully fix it:** an LLM doesn't read an instruction and decide to obey it the way a person follows a rule — it predicts the next most likely token given everything that came before, and an instruction is just more text nudging those probabilities, not a hard constraint on them. The podcast prompt that failed already said "Respond with ONLY a valid JSON array. No preamble, no explanation, no markdown fences" plus a worked example — about as explicit as prompt wording gets — and the model still returned narrative prose for a horror-story topic, because the pull toward continuing the story outweighed one formatting instruction sitting among several other competing instructions (exact turn count, word count, tone, structure, closing line) in the same prompt.
+**Why a stronger prompt instruction doesn't fully fix it:** an LLM predicts likely next tokens; a formatting instruction nudges those probabilities but does not enforce a schema. The podcast prompt that failed already demanded a JSON array and included an example, yet the model returned narrative prose for a horror-story topic. Schema-constrained decoding addresses that failure mode at generation time.
 
 **The actual fix — schema-constrained decoding:** both engines already support a mechanism that works at the generation level, not the prompt level:
 - **Ollama** (`/api/generate`'s `"format"` field) accepts a full JSON Schema, which triggers grammar-constrained decoding — at every token, the decoder excludes any token that would violate the schema, so the model is *structurally incapable* of emitting a shape other than what's required. It remains fully free to be as creative as it wants *inside* a string field's content; it just cannot escape the required object/array structure around that content.
@@ -39,11 +39,11 @@ Surfaced while debugging the Podcast "0 turns parsed" bug (see Known Issues), bu
 
 This is a difference in kind, not degree, from better prompting: prompting makes compliance *more likely*; schema-constrained decoding makes non-compliance *impossible* at the token level.
 
-**Why this helps every format, not just podcast:** the plan is to make `schema` a first-class optional parameter on `AIService.generate()` (threaded down into `OllamaService`/`GeminiService`), so any structured call site — `ContentIntentGraphService`/CIGAgent, `BlogCompilerService`, `PodcastScriptService`, and eventually `ScriptAgent`/`SEOAgent`/scene planning — can define its own schema and opt in. Each format's schema looks different (podcast's describes an array of `{host, line}` turns; CIG's describes `key_points`/`structure`/`tone`/etc.; blog's describes `title`/`body`/`tags`/etc.), but the enforcement mechanism and the reliability win is the same across all of them — this turns "the model usually gets the shape right" into "the model cannot get the shape wrong," systemically, not one format at a time.
+**Remaining work beyond podcast:** `AIService.generate_structured()` and the native Ollama/Gemini implementations are in place. Podcast is the only call site currently using them. Migrate CIG, blog content, SEO, scene planning, and other structured calls with format-specific schemas.
 
 **What stays, as a safety net rather than the primary defense:** the three-tier parsing fallback already built for podcast (`JsonService`-based lenient JSON → JSONL → plain-text dialogue) stays in place, for cases where schema-constrained mode isn't available — an older Ollama version that predates schema support in `"format"`, for instance. Belt and suspenders, not a replacement.
 
-**Host-count flexibility ties into the same schema work:** Podcast's schema specifically should not hardcode a fixed A/B two-host enum, since hosts can be 1 (solo), 2 (duo, today's default), or more in the future (panel) — `PodcastTrackState`'s current `host_a_voice`/`host_b_voice` fields need generalizing to a `host_voices: list[str]` before the schema can be written correctly (see the Podcast entry in section 5 for the full planned-settings list this feeds into).
+**Podcast host flexibility is implemented:** `PodcastTrackState.host_voices` supports 1–3 hosts, and the podcast schema constrains each turn's host number to the configured host count.
 
 ---
 
@@ -74,15 +74,8 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 - [x] Blog Post — full pipeline: `blog_content` → `blog_seo` (slug, focus keyword, OG tags, schema markup — deterministic, no extra AI call) → `blog_images` (cover image via same SerpAPI/AI fallback chain as video) → `blog_publishing` (WordPress: media upload, tag resolution, post creation). Independent `blog_state.json` per project, review-mode `awaiting_publish` checkpoint mirrors video's.
 - [x] Social Media Shorts/Reels — vertical (9:16), centered/bold burned-in captions, YouTube-published with #Shorts tag. Reuses the Video pipeline's own agents (Script/ScenePlanner/Image/Voice/Subtitle/Video/Thumbnail/SEO/Publish) unmodified via a drop-in `SocialTrackState`, forced to duration=30 + aspect_ratio="9:16" + caption_style="centered". Not yet live-tested end-to-end against a real YouTube upload.
 - [ ] Newsletter
-- [x] Podcast (audio-only, two-host dialogue) — `PodcastScriptAgent` (two-host JSON dialogue via `PodcastScriptService`), `PodcastVoiceAgent`/`PodcastAudioService` (per-host Piper synthesis + FFmpeg stitch to WAV then MP3), `PodcastExportAgent`, reuses generic `ThumbnailAgent`/`SEOAgent` unmodified, `PodcastPublishAgent` (local MP3 deliverable; Spotify scaffolded, not active). Independent `podcast_state.json`/`PodcastTrackState`, stages prefixed `podcast_` to avoid colliding with other tracks on the same project. Hit and fixed a real live bug on first test — see Known Issues ("Podcast script parsing — 0 turns on a horror topic").
-  - **Planned, not yet built — `/generate/podcast` settings page + schema-constrained generation rework:**
-    - Number of hosts (1, 2, or 3 — solo/duo/panel). Requires generalizing `PodcastTrackState` off its current hardcoded `host_a_voice`/`host_b_voice` fields to a flexible `host_voices: list[str]`, and the dialogue-turn schema off a fixed A/B enum to a host count-aware one.
-    - Per-host voice picker (reusing the existing voice roster + live preview pattern from `/generate/video`), count adjusts dynamically with host count above.
-    - Duration slider (same pattern as video; `PodcastScriptService` already has the duration→turn-count mapping internally, just needs a frontend control).
-    - Conversation style — Casual banter / Structured interview / Solo narration-storytelling / Debate. Matters directly for the horror-topic failure: "storytelling" style should allow longer individual turns instead of forcing the model into rapid-fire exchanges that fought the content.
-    - Script source — Auto Script vs Custom Script, same toggle pattern as video.
-    - Lower priority, parked like video's Custom Voice Clone: show name/episode numbering, intro/outro style, background music bed (would need real FFmpeg audio-mixing work in `PodcastAudioService` that doesn't exist yet).
-    - Also planned as part of the same effort: move `AIService`/`OllamaService`/`GeminiService` off plain-text generation onto native structured-output modes (Ollama `"format"` JSON-schema grammar-constrained decoding, Gemini `response_schema`) for every structured call site (podcast script, CIG, blog, etc.), with the existing multi-strategy text parsing kept only as a fallback for when schema mode isn't available.
+- [x] Podcast (audio-only, configurable solo/duo/panel dialogue) — `/generate/podcast` settings page supports host count, per-host voice selection/preview, duration, conversation style, and auto/custom script. `PodcastScriptService` uses schema-constrained generation with parser fallbacks; per-host Piper synthesis and FFmpeg stitching produce the MP3. Podcast SEO/thumbnail stages track status independently from the parent project. Spotify publishing remains scaffolded, not active. Live podcast generation and FFmpeg stitching have succeeded; see Known Issues for the fixes and remaining download verification.
+  - **Still parked:** show name/episode numbering, intro/outro styles, and background music bed (requires additional FFmpeg audio mixing in `PodcastAudioService`).
 - [ ] Presentation / Slide Deck
 - [ ] Infographic
 - [ ] Email Campaign
@@ -240,7 +233,7 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 
 ## Known Issues
 
-### Podcast script parsing — 0 turns on a horror topic (fixed, not yet re-tested live)
+### Podcast script parsing — 0 turns on a horror topic (fix live-tested on a different topic)
 First live Podcast test ("a horror story about a man lost in the woods", local Ollama) produced `Parsed 0 turns (target 24)`, which cascaded two stages downstream into `[PodcastWorkflow] Stage 'podcast_voice_generation' failed: No audio segments to stitch` — a confusing error that gave no hint the real problem was script parsing, not audio synthesis.
 
 **Two compounding problems:**
@@ -252,7 +245,13 @@ First live Podcast test ("a horror story about a man lost in the woods", local O
 - (b) if all three strategies still yield 0 turns, the raw LLM output (first 500 chars) is now logged, so a repeat failure is diagnosable from the Celery log instead of requiring a guess (as this one did — the exact raw output that caused the 0-turn parse was never captured, since there was nothing to retroactively read it from)
 - (c) `PodcastScriptAgent.run()` now raises immediately if `state.script` is empty after the service call, so `_run_stage`'s existing try/except catches it right at the script stage (clear, correctly-attributed failure, standard continue/regenerate recovery) instead of silently succeeding and surfacing a confusing unrelated error two stages later
 
-**Not yet done:** no live re-run since the fix — user plans to retest.
+**Verification:** a later local-Ollama podcast run successfully parsed 10 turns and completed voice synthesis. The original horror-topic case has not been rerun specifically.
+
+### Podcast audio, download, and project-page issues
+- **FFmpeg stitch path failure — fixed and confirmed live:** concat-list entries were relative, so FFmpeg resolved them against the list file's directory and duplicated the storage path. The service now writes absolute, forward-slash paths; the user confirmed podcast generation worked afterward.
+- **MP3 download returning an `.htm` file — fixed and confirmed live:** podcast download buttons now fetch an authenticated backend endpoint that responds with `audio/mpeg` and an attachment filename instead of relying on the static asset link. The user confirmed the downloaded MP3 works.
+- **Podcast details page render failure — fixed:** the download callback is passed into `FormatOutput` as a prop instead of being referenced outside its component scope. The user later confirmed the project-access issue was fixed.
+- **Parent project stuck at "generating SEO" — fixed for new runs:** reused thumbnail/SEO agents now avoid updating the parent Project row when processing a podcast; the podcast `FormatTrack` remains the source of its stage status.
 
 ### RAG fact-check failure (Phase 3 — fixed, not yet live-verified)
 Live test on "Cockroach Janatha Party" produced a script claiming "launched in 2023" — factually wrong (founded May 2026). Two compounding problems:
@@ -282,8 +281,8 @@ Previously nothing ever set a project/track's status to literally `"published"` 
 ### WordPress publishing — untested live
 Built entirely from reading WordPress REST API documentation/patterns (Application Passwords auth, `/wp-json/wp/v2/posts`, `/media`, `/tags`) — no live site has confirmed it end-to-end yet. First real test may surface issues with auth header encoding, non-default permalink structures, or plugin conflicts.
 
-### Blog Markdown→HTML conversion is simplified
-The "Download HTML" action on Page 2 and the WordPress publish step (`markdown` PyPI package server-side) both convert `blog_content.body` from Markdown. The frontend's `simpleMarkdownToHtml()` (Page 2 download button) is a lightweight hand-rolled converter — headers, bold, italic, paragraphs only, not a full CommonMark implementation. Good enough for `BlogAgent`'s actual output shape, but won't handle nested lists, tables, or code blocks if the AI ever produces them.
+### Blog article structure and rendering (implemented; awaiting multi-type generation test)
+New blog content uses a flexible structured envelope: article type is inferred; sections contain ordered content blocks; takeaways, conclusion, FAQs, CTA, and closing question are optional. The app assembles Markdown instead of asking the model to produce a long Markdown string inside JSON. Supplied source URLs are allowlisted, cited by ID, and rendered as links; the frontend supports the app's generated paragraphs, headings, lists, quotes, and links. Type-aware instructions cover news, explainers, how-to, opinion, listicles, reviews/comparisons, profiles, case studies, interviews, announcements, and evergreen guides. The canonical format is documented in `docs/blog-post-template.md`. Needs generation checks across several article types with the configured AI model.
 
 ### Aspect ratio selected but not sent to backend (audited, found already fixed)
 Re-checked while building the Social format: `CreateProjectRequest` already has `aspect_ratio: str = "16:9"`, `create_project()` already passes it into `ProjectState`, and `GenerateProjectPage.handleGenerate()`'s payload already includes `aspect_ratio: vs.aspectRatio`. This item as originally written is stale — the wiring described as missing is actually present. Leaving this note rather than deleting it so nobody re-"fixes" it blind; if a vertical video still comes out 16:9, the bug is elsewhere (worth re-verifying live, since this was corrected by inspection, not by a live test run).
@@ -295,9 +294,8 @@ Section 7 above still says "[ ] Subtitle burn-in to video", but `FFmpegService.b
 
 ## Next Up — Immediate
 
-Two things are implemented but genuinely untested live, both by user's own choice to test later rather than right now:
-1. **Add-format for video** — `POST /projects/:id/tracks` now supports adding video to an existing blog/social project. Two real bugs were found and fixed while building this (see Known Issues: "Add-format (video) — two bugs found live, fixed"), but the flow hasn't been successfully re-tested end-to-end since the second fix landed.
-2. **WordPress live connection** — Settings → connect → generate a blog project → confirm it lands as a real post. Nothing about the blog publishing path has been run against a real server yet.
+1. **Add-format for video** — `POST /projects/:id/tracks` supports adding video to an existing blog/social project. Two bugs were fixed, but the flow still needs an end-to-end rerun after the latest fix.
+2. **WordPress live connection** — connect a real WordPress site in Settings, generate a blog project, and confirm it creates a post. This path has not yet been tested against a live site.
 
 ## Backlog — Not Yet Started
 
@@ -309,13 +307,12 @@ Surfaced while building out the Blog format; parking here rather than building s
 
 ---
 
-## Next Up — Phase 5 Plan
+## Next Up — Phase 5 Remaining Work
 
-**Goal:** Add Social Posts format + fix RAG accuracy + wire multi-language properly.
+**Goal:** Verify the RAG accuracy fix and finish the remaining format and localization work.
 
 **Order:**
-1. Live-verify the RAG fix (re-run the "Cockroach Janatha Party" case or similar against the real SerpAPI key, confirm authority sorting + boilerplate stripping actually fixes the fact-check failure)
-2. Social Posts format (`SocialCompilerService`, `SocialAgent`, `social_workflow.py`, track endpoints)
-3. Language enforcement — SEO in correct language, subtitle language param passed to Piper
-4. Newsletter format (shares most code with Blog)
-5. ~~Podcast format (reuses voice pipeline, skips image/video stages)~~ — done, see section 5
+1. Live-verify the RAG fix against the original "Cockroach Janatha Party" case or a similar topic using the real SerpAPI key.
+2. Enforce the selected language in SEO metadata and subtitle/voice generation.
+3. Build Newsletter format, reusing the Blog pipeline where appropriate.
+4. Presentation/slide deck format.

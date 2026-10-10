@@ -3,7 +3,7 @@ import shutil
 import asyncio
 from dataclasses import asdict
 from fastapi import APIRouter, HTTPException, Depends
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import List
 from api.schemas.project_schema import CreateProjectRequest
@@ -19,6 +19,7 @@ from services.format_track_service import FormatTrackService
 from services.project_status_service import ProjectStatusService
 from workflows.project_workflow import ProjectWorkflow
 from services.blog_full_state_service import BlogFullStateService
+from services.blog_compiler_service import BlogCompilerService
 from services.social_full_state_service import SocialFullStateService
 from services.podcast_full_state_service import PodcastFullStateService
 from services.podcast_publish_service import PodcastPublishService
@@ -47,7 +48,12 @@ def build_state(data: dict) -> ProjectState:
 def to_url(path: str) -> str:
     if not path:
         return ""
-    p = Path(path).resolve()
+    p = Path(path)
+    # Older states store paths relative to the backend working directory.
+    # Resolve them against BACKEND_DIR explicitly instead of the API process cwd.
+    if not p.is_absolute():
+        p = BACKEND_DIR / p
+    p = p.resolve()
     try:
         rel = p.relative_to(STORAGE_DIR)
         return f"{BASE_URL}/storage/{rel.as_posix()}"
@@ -122,6 +128,13 @@ def create_project(
 def get_projects(current_user: User = Depends(get_current_user)):
     projects = ProjectRegistryService.get_all_projects(user_id=current_user.id)
     for p in projects:
+        # Self-heal non-video projects (e.g. podcast-only): their Project row
+        # is only ever written by the video pipeline, so it can be left in any
+        # stale state, not just 'tracks_running'. Derive it from the tracks.
+        if "video" not in (p.get("formats") or ["video"]):
+            synced = ProjectStatusService.sync_from_tracks(p["project_id"])
+            if synced:
+                p.update(synced)
         if not p.get("thumbnail_url"):
             thumb = get_thumbnail_url_from_state(p["project_id"])
             if thumb:
@@ -296,6 +309,8 @@ def republish_track(
             publish_data = PodcastPublishService.publish(state)
             state.publish_data = publish_data
             PodcastFullStateService.save(state)
+            if publish_data.get("platforms"):
+                FormatTrackService.mark_published(project_id, "podcast")
             return publish_data
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
@@ -522,6 +537,8 @@ def get_track_state(
         if not state:
             track = FormatTrackService.get(project_id, "blog")
             return track or {"format": "blog", "status": "queued"}
+        if isinstance(state.get("blog_content"), dict):
+            state["blog_content"]["body"] = BlogCompilerService.recover_markdown_body(state["blog_content"])
         state["cover_image_url"] = to_url(state.get("cover_image_path", ""))
         return state
 
@@ -546,6 +563,42 @@ def get_track_state(
         return state
 
     raise HTTPException(status_code=400, detail=f"Unknown format: {format}")
+
+
+@router.get("/projects/{project_id}/tracks/podcast/download")
+def download_podcast(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Return the generated podcast MP3 as a file attachment."""
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    state = PodcastFullStateService.load(project_id)
+    if not state:
+        raise HTTPException(status_code=404, detail="Podcast state not found")
+
+    audio_path = state.get("audio_path") or state.get("mp3_path")
+    if not audio_path:
+        raise HTTPException(status_code=404, detail="Podcast MP3 is not available")
+
+    path = Path(audio_path)
+    if not path.is_absolute():
+        path = BACKEND_DIR / path
+    path = path.resolve()
+    try:
+        path.relative_to(STORAGE_DIR.resolve())
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Podcast MP3 is not available")
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Podcast MP3 is not available")
+
+    return FileResponse(
+        path,
+        media_type="audio/mpeg",
+        filename="podcast.mp3",
+    )
 
 
 @router.post("/projects/{project_id}/tracks/{format}/continue")

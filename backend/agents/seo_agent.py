@@ -18,12 +18,15 @@ class SEOAgent:
         state: ProjectState
     ) -> ProjectState:
 
-        ProjectStatusService.update(
-            project_id=state.project_id,
-            status="generating_seo",
-            current_step="seo_generation",
-            progress=95
-        )
+        # Podcast has its own FormatTrack status; do not leave the parent
+        # project row showing "generating SEO" after this reused agent runs.
+        if getattr(state, "video_type", None) != "podcast":
+            ProjectStatusService.update(
+                project_id=state.project_id,
+                status="generating_seo",
+                current_step="seo_generation",
+                progress=95
+            )
 
         state.seo_data = (
             SEOService.generate(

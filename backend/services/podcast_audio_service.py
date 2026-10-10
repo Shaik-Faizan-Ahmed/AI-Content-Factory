@@ -107,7 +107,15 @@ class PodcastAudioService:
         list_path = Path(output_path).parent / "_concat_list.txt"
         with open(list_path, "w", encoding="utf-8") as f:
             for seg in segment_paths:
-                f.write(f"file '{seg}'\n")
+                # FFmpeg resolves relative entries against the concat list's
+                # directory, not the process working directory. The storage
+                # paths passed here can be relative to the backend cwd, so
+                # writing them as-is makes FFmpeg prepend the podcast folder
+                # a second time (e.g. podcast/storage/projects/.../turn.wav).
+                # Resolve first and use forward slashes for FFmpeg on Windows.
+                absolute_path = Path(seg).resolve().as_posix()
+                escaped_path = absolute_path.replace("'", "'\\''")
+                f.write(f"file '{escaped_path}'\n")
 
         cmd = [
             "ffmpeg", "-y",

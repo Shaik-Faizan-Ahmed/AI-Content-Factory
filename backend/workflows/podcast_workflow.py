@@ -80,6 +80,18 @@ class PodcastWorkflow:
             "podcast_publishing":           self.publish_agent,
         }
 
+    @staticmethod
+    def _mark_done(state: PodcastTrackState):
+        """
+        'published' if the publish stage produced a deliverable (the MP3
+        download, or a platform URL once Spotify/RSS is live); otherwise
+        'completed' -- same distinction the blog track makes.
+        """
+        if (state.publish_data or {}).get("platforms"):
+            FormatTrackService.mark_published(state.project_id, "podcast")
+        else:
+            FormatTrackService.mark_completed(state.project_id, "podcast")
+
     def _mark_stage_start(self, state: PodcastTrackState, stage: str):
         status, progress = self.STAGE_STATUS.get(stage, ("processing", state.progress))
         FormatTrackService.update(
@@ -162,7 +174,7 @@ class PodcastWorkflow:
                     self._pause_if_review(state, stage_name)
                 PodcastFullStateService.save(state)
 
-            FormatTrackService.mark_completed(state.project_id, "podcast")
+            self._mark_done(state)
             PodcastFullStateService.save(state)
             return state
 
@@ -204,7 +216,7 @@ class PodcastWorkflow:
                 ContinueFlagService.wait_for_continue(state.project_id, "podcast_publishing")
 
             state = self._run_stage(state, "podcast_publishing", self.publish_agent)
-            FormatTrackService.mark_completed(state.project_id, "podcast")
+            self._mark_done(state)
             PodcastFullStateService.save(state)
 
             return state

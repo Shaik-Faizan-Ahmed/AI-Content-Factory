@@ -78,3 +78,70 @@ class ProjectStatusService:
             current_step=stage,
             progress=current_progress,
         )
+
+    @staticmethod
+    def sync_from_tracks(project_id: str):
+        """
+        Roll format-track statuses up into the parent Project row.
+
+        The Project row's status/progress is written only by the video
+        pipeline. A project with NO video track (podcast-only, blog-only,
+        etc.) therefore sat at 'tracks_running' forever, which the Projects
+        page renders as 'Generating' even after every track had finished.
+
+        Projects that include video are left alone: for them the Project
+        row *is* the video track's status, and rolling other tracks into it
+        would clobber that. Returns the resulting status dict, or None when
+        this project isn't rolled up (it has a video track, or no tracks).
+        """
+        import json
+        from models.db_models import FormatTrack
+
+        db = SessionLocal()
+        try:
+            project = db.query(Project).filter(Project.id == project_id).first()
+            if not project:
+                return None
+
+            try:
+                formats = json.loads(project.formats) if project.formats else ["video"]
+            except (TypeError, ValueError):
+                formats = ["video"]
+            if "video" in formats:
+                return None
+
+            tracks = db.query(FormatTrack).filter(FormatTrack.project_id == project_id).all()
+            if not tracks:
+                return None
+
+            statuses = [t.status for t in tracks]
+            done = {"completed", "published"}
+
+            if "failed" in statuses:
+                status, step = "failed", "failed"
+            elif "stage_failed" in statuses:
+                status = "stage_failed"
+                step = next((t.current_step for t in tracks if t.status == "stage_failed"), "stage_failed")
+            elif all(s in done for s in statuses):
+                status = "published" if "published" in statuses else "completed"
+                step = "completed"
+            elif all(s in done or s == "awaiting_publish" for s in statuses):
+                status, step = "awaiting_publish", "awaiting_publish"
+            elif "awaiting_review" in statuses:
+                status, step = "awaiting_review", "awaiting_review"
+            else:
+                status, step = "tracks_running", "tracks_running"
+
+            if status in done:
+                progress = 100
+            else:
+                progress = int(sum((t.progress or 0) for t in tracks) / len(tracks))
+
+            if (project.status, project.current_step, project.progress) != (status, step, progress):
+                project.status = status
+                project.current_step = step
+                project.progress = progress
+                db.commit()
+            return {"status": status, "current_step": step, "progress": progress}
+        finally:
+            db.close()

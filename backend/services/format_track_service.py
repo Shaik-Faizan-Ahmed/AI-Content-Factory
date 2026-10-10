@@ -50,6 +50,15 @@ class FormatTrackService:
         finally:
             db.close()
 
+        # Keep the parent Project row in step with its tracks (only affects
+        # projects with no video track -- see sync_from_tracks). Never let a
+        # roll-up problem interrupt the pipeline that called us.
+        try:
+            from services.project_status_service import ProjectStatusService
+            ProjectStatusService.sync_from_tracks(project_id)
+        except Exception as e:
+            print(f"[FormatTrackService] Project status roll-up failed for {project_id}: {e}")
+
     @staticmethod
     def get(project_id: str, format: str):
         db = SessionLocal()

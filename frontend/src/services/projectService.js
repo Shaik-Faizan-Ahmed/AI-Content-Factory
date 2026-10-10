@@ -30,6 +30,20 @@ export const getTrackState = async (projectId, format) => {
     return response.data
 }
 
+export const downloadPodcast = async (projectId) => {
+    const response = await api.get(`/projects/${projectId}/tracks/podcast/download`, {
+        responseType: "blob",
+    })
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "podcast.mp3"
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 export const continueTrack = async (projectId, format, stage, platforms = []) => {
     const response = await api.post(`/projects/${projectId}/tracks/${format}/continue`, { stage, platforms })
     return response.data

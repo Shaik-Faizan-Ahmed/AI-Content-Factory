@@ -3,9 +3,9 @@ from pathlib import Path
 
 class StorageService:
 
-    BASE_PATH = Path(
-        "storage/projects"
-    )
+    # Anchor assets to the backend directory so worker/API launch folders do
+    # not change where files are written or how their paths are interpreted.
+    BASE_PATH = Path(__file__).resolve().parent.parent / "storage" / "projects"
 
     @classmethod
     def get_project_path(

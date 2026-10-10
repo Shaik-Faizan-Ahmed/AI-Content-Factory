@@ -4,7 +4,7 @@ import Navbar from "../components/Navbar"
 import {
     getProject, getProjectTracks, getTrackState,
     continueTrack, continueProject, regenerateTrackStage, regenerateStage,
-    subscribeToTrackEvents,
+    subscribeToTrackEvents, downloadPodcast,
 } from "../services/projectService"
 
 const VIDEO_STAGES = [
@@ -45,6 +45,23 @@ const PODCAST_STAGES = [
     { key: "podcast_voice",        label: "Voice synthesis" },
     { key: "podcast_publishing",   label: "Publishing"    },
 ]
+
+// One badge color per podcast host. Script turns carry host numbers 1-3
+// (older scripts used "A"/"B", which still maps to the same slots).
+const HOST_BADGE = [
+    { bg: "rgb(12,12,12)", fg: "#fff" },
+    { bg: "#e5e5e5",       fg: "#555" },
+    { bg: "#3b82f6",       fg: "#fff" },
+]
+
+function hostBadge(host) {
+    let idx = Number(host) - 1
+    if (Number.isNaN(idx) && typeof host === "string" && /^[A-C]$/i.test(host)) {
+        idx = host.toUpperCase().charCodeAt(0) - 65
+    }
+    if (!Number.isInteger(idx) || idx < 0) idx = 0
+    return HOST_BADGE[idx % HOST_BADGE.length]
+}
 
 function stageStatus(stageKey, currentStep, stagesArr) {
     const idx = stagesArr.findIndex(s => s.key === stageKey)
@@ -223,7 +240,8 @@ export default function ProjectWorkspacePage() {
                 const format = tracks[i]?.format ?? ""
                 const platforms = s?.publish_data?.platforms ?? {}
                 Object.entries(platforms).forEach(([platform, url]) => {
-                    if (url) links.push({ platform, url, format })
+                    // "download" is a local MP3 path (podcast), not a link to open.
+                    if (url && platform !== "download") links.push({ platform, url, format })
                 })
             })
             setPublishedLinks(links)
@@ -353,9 +371,8 @@ export default function ProjectWorkspacePage() {
 
                             {/* Podcast track — download button, no platform checkbox */}
                             {tracks.some(t => t.format === "podcast" && isReadyToPublish(t)) && (
-                                <a
-                                    href={trackState?.format === "podcast" && trackState?.audio_url ? trackState.audio_url : "#"}
-                                    download
+                                <button
+                                    onClick={() => downloadPodcast(id).catch(e => console.error("Podcast download failed", e))}
                                     style={{
                                         display: "block",
                                         width: "100%",
@@ -367,18 +384,19 @@ export default function ProjectWorkspacePage() {
                                         border: "1px solid #e5e5e5",
                                         borderRadius: "8px",
                                         textAlign: "center",
-                                        textDecoration: "none",
                                         boxSizing: "border-box",
+                                        cursor: "pointer",
                                     }}
                                 >
                                     ⬇ Download Podcast MP3
-                                </a>
+                                </button>
                             )}
 
                             {/* Video / blog platform checkboxes */}
-                            {tracks.some(t => (t.format === "video" || t.format === "blog" || t.format === "social") && isReadyToPublish(t)) && (
+                            {(tracks.some(t => (t.format === "video" || t.format === "blog" || t.format === "social") && isReadyToPublish(t))
+                                || tracks.some(t => t.format === "podcast" && t.status === "awaiting_publish")) && (
                                 <>
-                                    {[
+                                    {tracks.some(t => (t.format === "video" || t.format === "blog" || t.format === "social") && isReadyToPublish(t)) && [
                                         { key: "youtube",   label: "YouTube",   hint: "video + shorts" },
                                         { key: "wordpress", label: "WordPress", hint: "blog"  },
                                     ].map(p => (
@@ -431,7 +449,7 @@ export default function ProjectWorkspacePage() {
                                     <span style={{ textTransform: "capitalize" }}>{platform}{format === "social" ? " (Shorts)" : ""} ↗</span>
                                 </a>
                             ))}
-                            {publishedLinks.length === 0 && (
+                            {publishedLinks.length === 0 && !tracks.some(t => t.format === "podcast") && (
                                 <div style={{ fontSize: "12px", color: "#bbb" }}>No platform was connected, so nothing was actually posted.</div>
                             )}
                         </div>
@@ -676,8 +694,8 @@ function TrackOutput({ state, format }) {
                             <div key={i} style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
                                 <span style={{
                                     flexShrink: 0, width: "22px", height: "22px", borderRadius: "50%",
-                                    background: turn.host === "A" ? "rgb(12,12,12)" : "#e5e5e5",
-                                    color: turn.host === "A" ? "#fff" : "#555",
+                                    background: hostBadge(turn.host).bg,
+                                    color: hostBadge(turn.host).fg,
                                     fontSize: "10px", fontWeight: "700",
                                     display: "flex", alignItems: "center", justifyContent: "center",
                                 }}>{turn.host}</span>
@@ -694,8 +712,8 @@ function TrackOutput({ state, format }) {
                     <div key={i} style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
                         <span style={{
                             flexShrink: 0, width: "22px", height: "22px", borderRadius: "50%",
-                            background: turn.host === "A" ? "rgb(12,12,12)" : "#e5e5e5",
-                            color: turn.host === "A" ? "#fff" : "#555",
+                            background: hostBadge(turn.host).bg,
+                            color: hostBadge(turn.host).fg,
                             fontSize: "10px", fontWeight: "700",
                             display: "flex", alignItems: "center", justifyContent: "center",
                         }}>{turn.host}</span>
@@ -718,11 +736,17 @@ function TrackOutput({ state, format }) {
                     <img src={state.cover_image_url} alt="" style={{ width: "100%", maxHeight: "260px", objectFit: "cover", borderRadius: "10px", marginBottom: "18px" }} />
                 )}
                 <div style={{ fontSize: "18px", fontWeight: "700", color: "#1a1a1a", marginBottom: "10px" }}>{state.blog_content.title}</div>
+                {state.blog_content.article_type && (
+                    <div style={{ fontSize: "11px", color: "#888", textTransform: "capitalize", marginBottom: "8px" }}>
+                        {state.blog_content.article_type.replace(/_/g, " ")}
+                    </div>
+                )}
                 {state.blog_content.meta_description && (
                     <div style={{ fontSize: "13px", fontStyle: "italic", color: "#999", marginBottom: "14px" }}>{state.blog_content.meta_description}</div>
                 )}
                 <div style={{ fontSize: "13.5px", lineHeight: 1.8, color: "#555" }}>
-                    {state.blog_content.body.slice(0, 800)}{state.blog_content.body.length > 800 ? "..." : ""}
+                    {(state.blog_content.introduction || state.blog_content.body).slice(0, 800)}
+                    {(state.blog_content.introduction || state.blog_content.body).length > 800 ? "..." : ""}
                 </div>
                 {state.blog_content.tags?.length > 0 && (
                     <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "14px" }}>

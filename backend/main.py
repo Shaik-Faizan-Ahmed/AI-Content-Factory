@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from pathlib import Path
 
 from config.database import engine
 from models.db_models import Base
@@ -49,9 +50,11 @@ from api.routes.wordpress_routes import router as wordpress_router
 
 app = FastAPI(title="AI Content Factory")
 
+STORAGE_DIR = Path(__file__).resolve().parent / "storage"
+
 app.mount(
     "/storage",
-    StaticFiles(directory="storage"),
+    StaticFiles(directory=str(STORAGE_DIR)),
     name="storage",
 )
 

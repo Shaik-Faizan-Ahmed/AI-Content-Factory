@@ -6,6 +6,7 @@ from config.database import SessionLocal
 from models.db_models import PlatformConnection
 from services.storage_service import StorageService
 from services.wordpress_service import WordPressService
+from services.blog_compiler_service import BlogCompilerService
 
 
 class BlogPublishService:
@@ -23,6 +24,17 @@ class BlogPublishService:
 
     @staticmethod
     def publish(state) -> dict:
+        blog = dict(state.blog_content or {})
+        body = BlogCompilerService.recover_markdown_body(blog)
+        word_count = len(body.split())
+        if word_count < 35:
+            raise ValueError(
+                f"Refusing to publish an incomplete blog article ({word_count} words). "
+                "Regenerate the blog content first."
+            )
+        blog["body"] = body
+        state.blog_content = blog
+
         publish_dir = StorageService.get_project_path(state.project_id) / "blog_publish"
         publish_dir.mkdir(parents=True, exist_ok=True)
         publish_file = publish_dir / "publish.json"
@@ -61,7 +73,8 @@ class BlogPublishService:
 
             blog = state.blog_content or {}
             title = blog.get("title", state.topic)
-            body_html = markdown_lib.markdown(blog.get("body", ""))
+            body = BlogCompilerService.recover_markdown_body(blog)
+            body_html = markdown_lib.markdown(body)
             excerpt = blog.get("meta_description", "")
             tags = blog.get("tags", []) or []
 
