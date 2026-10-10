@@ -14,6 +14,7 @@ class BlogTrackState:
     topic: str = ""
     language: str = "english"
     mode: str = "review"
+    defer_publishing: bool = False
     user_id: str = ""
     ai_model: str = "cloud_ai"
     blog_settings: dict = field(default_factory=dict)

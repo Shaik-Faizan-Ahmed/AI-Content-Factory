@@ -112,7 +112,7 @@ class ContentWorkflow:
             ProjectFullStateService.save(state)
             self._pause_if_review(state, "seo_generation")
 
-            if state.mode == "review":
+            if state.mode == "review" and not state.defer_publishing:
                 ProjectStatusService.update(
                     project_id=state.project_id,
                     status="awaiting_publish",
@@ -122,7 +122,8 @@ class ContentWorkflow:
                 ProjectFullStateService.save(state)
                 ContinueFlagService.wait_for_continue(state.project_id, "publishing")
 
-            state = self.publish_agent.run(state)
+            if not state.defer_publishing:
+                state = self.publish_agent.run(state)
             if state.publish_data.get("platforms"):
                 ProjectStatusService.mark_published(state.project_id)
             else:

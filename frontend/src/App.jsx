@@ -15,6 +15,7 @@ import ProjectDetailsPage        from "./pages/ProjectDetailsPage"
 import ProjectsPage              from "./pages/ProjectsPage"
 import SettingsPage              from "./pages/SettingsPage"
 import BrandProfilePage          from "./pages/BrandProfilePage"
+import CalendarPage              from "./pages/CalendarPage"
 import { BrandProfileProvider } from "./context/BrandProfileContext"
 
 function ProtectedRoute({ children }) {
@@ -54,6 +55,7 @@ function AppRoutes() {
             </Route>
 
             <Route path="/projects"  element={<ProtectedRoute><ProjectsPage /></ProtectedRoute>} />
+            <Route path="/calendar" element={<ProtectedRoute><CalendarPage /></ProtectedRoute>} />
 
             {/* Page 1 — active workspace (temporary) */}
             <Route path="/projects/:id/workspace" element={<ProtectedRoute><ProjectWorkspacePage /></ProtectedRoute>} />

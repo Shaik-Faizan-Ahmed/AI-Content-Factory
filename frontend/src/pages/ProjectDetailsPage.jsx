@@ -41,6 +41,7 @@ export default function ProjectDetailsPage() {
     const [loading, setLoading]               = useState(true)
     const [republishing, setRepublishing]     = useState(false)
     const [republishResult, setRepublishResult] = useState(null)
+    const [showRepublishChoice, setShowRepublishChoice] = useState(false)
 
     useEffect(() => {
         (async () => {
@@ -154,9 +155,9 @@ export default function ProjectDetailsPage() {
     // publish_data.platforms map, so "published to" reflects whatever
     // actually went out, not a guess about which platforms exist.
     const publishedEntries = [
-        ...Object.entries(videoState?.publish_data?.platforms ?? {}),
-        ...Object.entries(blogState?.publish_data?.platforms ?? {}),
-        ...Object.entries(socialState?.publish_data?.platforms ?? {}).map(([platform, url]) => [`${platform} (Shorts)`, url]),
+        ...(videoState?.publish_data?.status === "published" ? Object.entries(videoState.publish_data.platforms ?? {}) : []),
+        ...(blogState?.publish_data?.status === "published" ? Object.entries(blogState.publish_data.platforms ?? {}) : []),
+        ...(socialState?.publish_data?.status === "published" ? Object.entries(socialState.publish_data.platforms ?? {}).map(([platform, url]) => [`${platform} (Shorts)`, url]) : []),
     ].filter(([, url]) => !!url)
 
     const isPublished  = publishedEntries.length > 0 || tracks.some(t => t.status === "published")
@@ -314,7 +315,7 @@ export default function ProjectDetailsPage() {
                             </div>
                         )}
                         <button
-                            onClick={handleRepublish}
+                            onClick={() => setShowRepublishChoice(true)}
                             disabled={republishing || doneTracks.length === 0}
                             style={{
                                 width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "700",
@@ -419,6 +420,36 @@ export default function ProjectDetailsPage() {
                     )}
                 </div>
             </div>
+            {showRepublishChoice && (
+                <div
+                    onMouseDown={e => { if (e.target === e.currentTarget) setShowRepublishChoice(false) }}
+                    style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,0.42)", display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}
+                >
+                    <div style={{ position: "relative", width: "min(440px, 100%)", padding: "28px", borderRadius: "14px", background: "#fff", boxShadow: "0 16px 48px rgba(0,0,0,0.2)" }}>
+                        <button onClick={() => setShowRepublishChoice(false)} aria-label="Close" style={{ position: "absolute", top: "12px", right: "14px", border: 0, background: "transparent", color: "#777", fontSize: "23px", cursor: "pointer" }}>×</button>
+                        <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", color: "#999", textTransform: "uppercase" }}>Republish project</div>
+                        <h2 style={{ margin: "8px 0", fontSize: "23px" }}>When should it publish?</h2>
+                        <p style={{ margin: "0 0 22px", color: "#777", fontSize: "13px", lineHeight: 1.55 }}>
+                            Publish all ready formats now, or choose one format and a future time in Calendar.
+                        </p>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "9px" }}>
+                            <button
+                                onClick={() => { setShowRepublishChoice(false); handleRepublish() }}
+                                disabled={republishing}
+                                style={{ width: "100%", padding: "12px", border: 0, borderRadius: "7px", background: "#171717", color: "white", fontWeight: "700", cursor: republishing ? "wait" : "pointer" }}
+                            >
+                                {republishing ? "Publishing…" : "Publish now"}
+                            </button>
+                            <button
+                                onClick={() => navigate(`/calendar?project_id=${id}`)}
+                                style={{ width: "100%", padding: "12px", border: "1px solid #e2e2e2", borderRadius: "7px", background: "#fff", color: "#222", fontWeight: "700", cursor: "pointer" }}
+                            >
+                                Choose a time
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </Shell>
     )
 }

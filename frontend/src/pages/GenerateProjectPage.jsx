@@ -126,6 +126,7 @@ export default function GenerateProjectPage() {
     const topic           = config.topic
     const selectedFormats = config.formats
     const mode             = config.mode
+    const deferPublishing  = config.deferPublishing
     const scriptType       = config.scriptType
     const aiModel          = config.aiModel
     const language          = config.language
@@ -158,6 +159,7 @@ export default function GenerateProjectPage() {
                     if (fmt === "video") {
                         const vs = config.videoSettings
                         await addFormatToProject(targetProjectId, "video", {
+                            defer_publishing: deferPublishing,
                             duration:      vs.duration,
                             voice:         vs.voice,
                             style:         vs.style,
@@ -186,9 +188,9 @@ export default function GenerateProjectPage() {
                         })
                     } else if (fmt === "blog") {
                         const bs = config.blogSettings
-                        await addFormatToProject(targetProjectId, "blog", { blog_settings: toBlogSettingsPayload(bs), brand_profile: brandProfile })
+                        await addFormatToProject(targetProjectId, "blog", { defer_publishing: deferPublishing, blog_settings: toBlogSettingsPayload(bs), brand_profile: brandProfile })
                     } else {
-                        await addFormatToProject(targetProjectId, fmt, { brand_profile: brandProfile })
+                        await addFormatToProject(targetProjectId, fmt, { defer_publishing: deferPublishing, brand_profile: brandProfile })
                     }
                 }
                 navigate(`/projects/${targetProjectId}/workspace`)
@@ -200,6 +202,7 @@ export default function GenerateProjectPage() {
                     topic,
                     formats: selectedFormats,
                     mode,
+                    defer_publishing: deferPublishing,
                     video_type: scriptType,
                     ai_model: aiModel,
                     language: language.toLowerCase(),
@@ -402,6 +405,10 @@ export default function GenerateProjectPage() {
                                 <Label>Shared Settings</Label>
                                 <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                                     <Select value={mode} onChange={setMode} options={MODES} />
+                                    <Select value={deferPublishing ? "scheduled" : "immediate"} onChange={v => updateConfig({ deferPublishing: v === "scheduled" })} options={[
+                                        { value: "immediate", label: "Publish when generation finishes" },
+                                        { value: "scheduled", label: "Keep ready to schedule later" },
+                                    ]} />
                                     <Select value={scriptType} onChange={setScriptType} options={SCRIPT_TYPES} />
                                     <Select value={aiModel} onChange={setAiModel} options={AI_MODELS} />
                                     <Select value={language} onChange={setLanguage} options={LANGUAGES.map(l => ({ value: l, label: l }))} />

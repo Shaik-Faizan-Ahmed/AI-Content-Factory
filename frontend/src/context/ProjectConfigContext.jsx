@@ -53,6 +53,7 @@ const DEFAULT_STATE = {
     topic:            "",
     formats:          ["video"],
     mode:             "autopilot",
+    deferPublishing:  false,
     scriptType:       "educational",
     aiModel:          "cloud_ai",
     language:         "English",

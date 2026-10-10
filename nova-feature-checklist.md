@@ -92,7 +92,7 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 - [x] `GET /projects/:id/tracks/:format/state` — per-track state
 - [x] `POST /projects/:id/tracks/:format/continue` — per-track stage continuation
 - [x] `POST /projects/:id/tracks/:format/regenerate` — per-track stage regeneration
-- [x] `POST /projects/:id/tracks` (add-format) — add new format to existing project (reuses existing research/CIG, skips shared stages). Supports blog, social, and video (video added most recently — freezes topic/language/mode/ai_model/research/CIG from the existing project, only asks for video-specific settings via `/generate/video`). Implemented, fixed two real bugs found during live testing (see Known Issues), **not yet re-tested live since the latest fix** — user plans to retest.
+- [x] `POST /projects/:id/tracks` (add-format) — add new format to existing project (reuses existing research/CIG, skips shared stages). Supports blog, social, and video (video added most recently — freezes topic/language/mode/ai_model/research/CIG, only asks for video-specific settings via `/generate/video`). The user confirmed the flow works end to end.
 - [ ] Shared-stage regeneration (re-run research/CIG and propagate to all tracks)
 
 ---
@@ -123,9 +123,10 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 ---
 
 ## 9. Brand and Personalization
-- [ ] Brand Profile (tone, audience, taboo topics, example content)
-- [ ] Brand Profile injected into every agent prompt
-- [ ] Audience persona targeting
+- [x] Optional Brand Profile page and saved profile — common brand identity plus format-specific guidance; fields can be left empty
+- [x] Applicable Brand Profile guidance injected into Video, Blog, Podcast, and Social generation prompts; instructions guide the output naturally rather than being repeated verbatim
+- [x] Brand-profile opening/closing directions supported for Video and Podcast, with project-level controls to include or omit them
+- [x] Audience targeting — the profile's usual audience and expertise guidance can shape generated content
 - [ ] Tone/sentiment consistency checking + auto-regenerate
 - [ ] Hook Agent (first 15 seconds optimization)
 - [ ] CTA Agent (end-of-video call to action optimization)
@@ -139,7 +140,7 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 - [x] YouTube OAuth 2.0 connect/disconnect with token refresh
 - [x] Republish completed projects without regenerating (`POST /projects/:id/republish` for video, `POST /projects/:id/tracks/:format/republish` for blog)
 - [x] Skip publishing option (marks project complete without posting)
-- [x] WordPress publishing (blog) — Application Password auth (Settings UI), media upload for featured image, tag name→ID resolution, post creation via REST API. **Not yet tested against a real WordPress site** — built from API docs/patterns only, first live run may surface issues (auth header format, unusual permalink settings, etc.)
+- [x] WordPress publishing (blog) — Application Password auth (Settings UI), media upload for featured image, tag name→ID resolution, post creation via REST API. User confirmed live publishing works.
 - [ ] Instagram publishing (container → publish flow)
 - [ ] TikTok publishing
 - [ ] Facebook Page publishing
@@ -162,10 +163,14 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 ---
 
 ## 12. Content Calendar and Scheduling
-- [ ] Weekly/monthly calendar view
-- [ ] Queue projects for scheduled publishing
-- [ ] Overdue/upcoming post tracking
-- [ ] Cron-safe retry-on-failure for scheduled publishes
+- [x] Built-in Nova calendar page with week/month/day views, mini calendar, and format/platform/status filters
+- [x] Schedule completed Video, Shorts, and Blog outputs from the calendar; uploads go to YouTube with a publish time, while WordPress receives a future post
+- [x] Track scheduled, published, failed, and cancelled entries; refresh overdue status from YouTube/WordPress when Calendar is open
+- [x] Reschedule or cancel pending platform schedules
+- [x] Defer publishing on initial generation so completed content can be scheduled later
+- [x] Project-level Re-publish now offers an immediate publish or a shortcut to schedule that project's ready output in Calendar
+- [ ] Live-test actual scheduled YouTube and WordPress publishing with connected accounts; confirm post-publication status refresh
+- [ ] Add automatic background status refresh independent of the Calendar page, plus retry handling for transient scheduling failures
 
 ---
 
@@ -185,8 +190,8 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 - [x] JWT-based authentication with bcrypt password hashing
 - [x] Per-user data isolation across projects and assets
 - [x] Multi-user support with separate project libraries
-- [x] MySQL database (users, projects, platform_connections, format_tracks tables)
-- [~] Settings page — connected platforms (YouTube connect/disconnect works; WordPress connect/disconnect works via Application Password — Site URL/Username/App Password form with live test-on-connect); Brand Profile, default preferences not started
+- [x] MySQL database (users, projects, platform_connections, format_tracks, and publication_records tables)
+- [x] Settings and Brand Profile pages — YouTube and WordPress connections plus optional saved brand defaults; profile generation effects confirmed by the user
 - [ ] Team/collaboration (share, comment, approve/reject)
 - [ ] Public preset/template marketplace
 - [ ] Role-based access (creator, reviewer, admin)
@@ -205,6 +210,7 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 - [x] Project Workspace (`/projects/:id/workspace`) — multi-track sidebar, live per-stage detail (video + blog + social stage lists), Moment 1/2/3 states, publish panel (YouTube + WordPress), correctly unblocks paused review-mode pipelines via `continueProject`/`continueTrack`, Regenerate-stage button wired up (shows error + lets user retry a `stage_failed` track in place)
 - [x] Project Details (`/projects/:id`) — white theme, format output viewer (video player / blog article with cover image, tags, SEO panel), merged real publish-data across tracks, re-publish (video + blog), download all, blog Copy Markdown / Download HTML / Copy URL
 - [x] Settings Page (`/settings`) — YouTube OAuth connect/disconnect, WordPress Application Password connect/disconnect
+- [x] Brand Profile (`/brand-profile`) — optional common and format-specific identity, audience, voice, and content guidance
 
 ---
 
@@ -225,7 +231,7 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 | 3 | RAG (web retrieval + citations) | ✅ Complete (accuracy fix landed, not yet live-verified — see Known Issues) |
 | 4 | Content Intent Graph + Blog compiler + Multi-format architecture | ✅ Complete |
 | 5 | Remaining formats (Social, Newsletter, Podcast, Presentation) + multi-language | ✅ Social + Podcast done; Newsletter/Presentation + multi-language not started |
-| 6 | Brand Profile, persona targeting, remaining publishers (Instagram, LinkedIn, etc.) | ⬜ Not started |
+| 6 | Brand Profile, persona targeting, remaining publishers (Instagram, LinkedIn, etc.) | 🟡 Brand Profile and audience guidance implemented; additional publishers remain |
 | 7 | Analytics, feedback loop, content calendar | ⬜ Not started |
 | 8 | Settings polish, audit/explainability, REST API docs, academic writeup | ⬜ Not started |
 
@@ -284,8 +290,8 @@ Built entirely from reading WordPress REST API documentation/patterns (Applicati
 ### Blog article structure and rendering (implemented; awaiting multi-type generation test)
 New blog content uses a flexible structured envelope: article type is user-selected or inferred; sections contain ordered content blocks; takeaways, conclusion, FAQs, CTA, and closing question are optional. The app assembles Markdown instead of asking the model to produce a long Markdown string inside JSON. Supplied source URLs are allowlisted, cited by ID, and rendered as links; the frontend supports the app's generated paragraphs, headings, lists, quotes, and links. Type-aware instructions cover news, explainers, how-to, opinion, listicles, reviews/comparisons, profiles, case studies, interviews, announcements, and evergreen guides. The canonical format is documented in `docs/blog-post-template.md`. Needs generation checks across several article types with the configured AI model.
 
-### Blog Configure settings (implemented; awaiting live generation checks)
-Blog now has a dedicated Configure page parallel to Video. It collects article type, suggested headline, audience, tone, type-aware length (with one retry for short output), free-text instructions, layout modules (TOC, takeaways, FAQs, applicable pros/cons, callouts), and cover-image mode (AI, upload, online search, skip). Settings flow through the generation request into `BlogTrackState`; enabled modules are returned as structured fields and rendered in app preview, HTML download, and WordPress output. Topic and shared language/AI/mode settings are not duplicated. Online image search applies a reuse-rights filter, preserves source/license notes, and validates the selected result again before download. User-side generation checks remain needed.
+### Blog Configure settings (implemented and live-checked)
+Blog now has a dedicated Configure page parallel to Video. It collects article type, suggested headline, audience, tone, type-aware length (with one retry for short output), free-text instructions, layout modules (TOC, takeaways, FAQs, applicable pros/cons, callouts), and cover-image mode (AI, upload, online search, skip). Settings flow through the generation request into `BlogTrackState`; enabled modules are returned as structured fields and rendered in app preview, HTML download, and WordPress output. Topic and shared language/AI/mode settings are not duplicated. Online image search applies a reuse-rights filter, preserves source/license notes, and validates the selected result again before download. The user confirmed these settings work.
 
 ### Future enhancement: long-form blog depth and research transparency (non-urgent)
 The Mughal history generation showed that an In-depth request can still produce a very short article: the saved project requested 1,400–2,000 words but produced 216. The compiler retried once and recorded a shortfall warning, while publishing still allowed the post. The project also had no retrieved source records, so research fell back to model knowledge. This is a quality improvement to schedule when convenient, not an emergency or a blocker for current work.
@@ -304,18 +310,22 @@ Section 7 above still says "[ ] Subtitle burn-in to video", but `FFmpegService.b
 
 ---
 
-## Next Up — Immediate
+## Next Major Feature — Cross-format repurposing
 
-1. **Add-format for video** — `POST /projects/:id/tracks` supports adding video to an existing blog/social project. Two bugs were fixed, but the flow still needs an end-to-end rerun after the latest fix.
-2. **WordPress live connection** — connect a real WordPress site in Settings, generate a blog project, and confirm it creates a post. This path has not yet been tested against a live site.
-3. **Blog Configure live checks** — generate several blog types and test each enabled layout/image choice; confirm the new options reach local and cloud model paths.
+Let users start from an existing project and adapt its research and content into another format, such as a video into a blog post, podcast, or Shorts. Reuse the project's grounded research and key points while adapting the structure, pacing, and wording to the target format. Keep the result as a new format track with its own review and publishing flow.
+
+- [ ] Choose an existing project and select a target format to create.
+- [ ] Carry over source research, citations, and key points, while allowing users to edit the angle or add instructions.
+- [ ] Generate target-format content using that format's current settings and Brand Profile defaults.
+- [ ] Preserve source-project linkage and show which project the new track was adapted from.
+- [ ] Validate end to end for Video → Blog, Video → Podcast, and Video → Social.
 
 ## Backlog — Not Yet Started
 
 Surfaced while building out the Blog format; parking here rather than building speculatively.
 
 - **Blog inline images** — plan called for 1-2 inline images for major sections beyond the cover image; not built, `BlogImagesService` only generates the cover.
-- **Scheduled publishing** — "Schedule" button is present but disabled with a "coming soon" label; no backend, no date/time picker.
+- **Scheduled publishing — implemented; live platform verification still needed.** Nova now has its own Calendar page, a navbar link, week/month/day views and filters, separate schedule/history records, and scheduling for YouTube Video, YouTube Shorts, and WordPress Blog. Users can defer publishing on generation, then schedule a completed output; the scheduler uploads/sends it to the platform with its future publish time, supports rescheduling/cancellation, and refreshes scheduled-vs-published status while Calendar is open. Needs a real YouTube and WordPress connection test before calling the full external publishing flow live-verified.
 - **WordPress friction vs. YouTube** — flagged in conversation: unlike YouTube's OAuth (any user just clicks "Allow"), WordPress requires the user to already run their own self-hosted WordPress site and manually generate an Application Password. This is inherent to WordPress's decentralized architecture, not fixable in code. Open product question: keep WordPress as the default/required blog destination, or make it an optional power-user connection with a lower-friction default (e.g. "Download as Markdown/HTML")?
 
 ---

@@ -44,3 +44,4 @@ class ProjectState:
     brand_profile: dict = field(default_factory=dict)
     include_brand_opening: bool = True
     include_brand_closing: bool = True
+    defer_publishing: bool = False

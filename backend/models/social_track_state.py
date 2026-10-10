@@ -38,6 +38,7 @@ class SocialTrackState:
     style: str = "documentary"
     language: str = "english"
     mode: str = "review"
+    defer_publishing: bool = False
     user_id: str = ""
     publish_platforms: list = field(default_factory=lambda: ["youtube"])
     custom_script: Optional[str] = None

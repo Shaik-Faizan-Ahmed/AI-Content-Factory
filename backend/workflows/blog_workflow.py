@@ -90,7 +90,7 @@ class BlogWorkflow:
         try:
             for stage_name in remaining:
                 if stage_name == "blog_publishing":
-                    if state.mode == "review":
+                    if state.mode == "review" and not state.defer_publishing:
                         FormatTrackService.update(
                             project_id=state.project_id,
                             format="blog",
@@ -100,7 +100,8 @@ class BlogWorkflow:
                         )
                         BlogFullStateService.save(state)
                         ContinueFlagService.wait_for_continue(state.project_id, "blog_publishing")
-                    state = self._run_stage(state, stage_name, agent_map[stage_name])
+                    if not state.defer_publishing:
+                        state = self._run_stage(state, stage_name, agent_map[stage_name])
                 else:
                     state = self._run_stage(state, stage_name, agent_map[stage_name])
                     self._pause_if_review(state, stage_name)
@@ -131,7 +132,7 @@ class BlogWorkflow:
             BlogFullStateService.save(state)
             self._pause_if_review(state, "blog_images")
 
-            if state.mode == "review":
+            if state.mode == "review" and not state.defer_publishing:
                 FormatTrackService.update(
                     project_id=state.project_id,
                     format="blog",
@@ -142,8 +143,9 @@ class BlogWorkflow:
                 BlogFullStateService.save(state)
                 ContinueFlagService.wait_for_continue(state.project_id, "blog_publishing")
 
-            state = self._run_stage(state, "blog_publishing", self.blog_publish_agent)
-            BlogFullStateService.save(state)
+            if not state.defer_publishing:
+                state = self._run_stage(state, "blog_publishing", self.blog_publish_agent)
+                BlogFullStateService.save(state)
 
             if state.publish_data.get("platforms"):
                 FormatTrackService.mark_published(state.project_id, "blog")

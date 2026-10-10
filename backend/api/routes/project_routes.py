@@ -1,6 +1,7 @@
 import json
 import shutil
 import asyncio
+from datetime import datetime, timezone, timedelta
 from dataclasses import asdict
 from fastapi import APIRouter, HTTPException, Depends, Query
 from fastapi.responses import FileResponse, StreamingResponse
@@ -29,7 +30,9 @@ from models.blog_track_state import BlogTrackState
 from models.social_track_state import SocialTrackState
 from models.podcast_track_state import PodcastTrackState
 from models.db_models import User
-from tasks.pipeline_tasks import regenerate_stage_task, regenerate_blog_stage_task, regenerate_social_stage_task, regenerate_podcast_stage_task
+from tasks.pipeline_tasks import regenerate_stage_task, regenerate_blog_stage_task, regenerate_social_stage_task, regenerate_podcast_stage_task, schedule_publication_task
+from services.publication_record_service import PublicationRecordService
+from services.publication_scheduler_service import PublicationSchedulerService
 from pathlib import Path
 
 router = APIRouter()
@@ -102,6 +105,18 @@ class RepublishRequest(BaseModel):
     platforms: List[str] = ["youtube"]
 
 
+class SchedulePublicationRequest(BaseModel):
+    project_id: str
+    format: str
+    scheduled_at: datetime
+    timezone: str = "UTC"
+
+
+class ReschedulePublicationRequest(BaseModel):
+    scheduled_at: datetime
+    timezone: str = "UTC"
+
+
 @router.post("/projects")
 def create_project(
     request: CreateProjectRequest,
@@ -127,6 +142,7 @@ def create_project(
         brand_profile=request.brand_profile or {},
         include_brand_opening=request.include_brand_opening,
         include_brand_closing=request.include_brand_closing,
+        defer_publishing=request.defer_publishing,
     )
     if "blog" in formats and state.blog_settings:
         try:
@@ -361,6 +377,7 @@ class AddFormatRequest(BaseModel):
     brand_profile: dict | None = None
     include_brand_opening: bool = True
     include_brand_closing: bool = True
+    defer_publishing: bool = False
 
 
 class TrackContinueRequest(BaseModel):
@@ -404,6 +421,27 @@ def get_project_tracks(
     project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+
+    now = datetime.now(timezone.utc)
+    # Backfill project JSON for already-confirmed scheduled publications.
+    # Older Calendar refreshes updated only the database row, so the project
+    # details page could otherwise miss a link for something already public.
+    for record_id in PublicationRecordService.published_for_project(current_user.id, project_id):
+        record = PublicationRecordService.get(record_id)
+        if record:
+            try:
+                published_at = record.published_at or record.scheduled_at or now.replace(tzinfo=None)
+                PublicationSchedulerService._sync_project_published(record, published_at)
+            except Exception as exc:
+                print(f"[ProjectTracks] Published link sync failed for {record_id}: {exc}")
+
+    for record_id in PublicationRecordService.due_for_refresh(
+        current_user.id, before=now, checked_before=now - timedelta(minutes=2), project_id=project_id,
+    ):
+        try:
+            PublicationSchedulerService.refresh(record_id)
+        except Exception as exc:
+            print(f"[ProjectTracks] Scheduled publication refresh failed for {record_id}: {exc}")
 
     tracks = []
     if "video" in (project.get("formats") or ["video"]):
@@ -473,6 +511,7 @@ def add_format_track(
             topic=state_data.get("topic", ""),
             language=state_data.get("language", "english"),
             mode=state_data.get("mode", "review"),
+            defer_publishing=body.defer_publishing,
             user_id=current_user.id,
             ai_model=state_data.get("ai_model", "cloud_ai"),
             blog_settings=blog_settings,
@@ -492,6 +531,7 @@ def add_format_track(
             topic=state_data.get("topic", ""),
             language=state_data.get("language", "english"),
             mode=state_data.get("mode", "review"),
+            defer_publishing=body.defer_publishing,
             user_id=current_user.id,
             ai_model=state_data.get("ai_model", "cloud_ai"),
             research=state_data.get("research", ""),
@@ -528,6 +568,7 @@ def add_format_track(
             brand_profile=body.brand_profile or state_data.get("brand_profile", {}),
             include_brand_opening=body.include_brand_opening,
             include_brand_closing=body.include_brand_closing,
+            defer_publishing=body.defer_publishing,
         )
         # Video's status lives on the Project row, which still has whatever
         # status an earlier format track left it at (e.g. "completed" from
@@ -1042,3 +1083,150 @@ def skip_publish(
         {"status": "completed", "current_step": "completed", "progress": 100},
     )
     return {"status": "completed", "project_id": project_id}
+
+
+@router.get("/calendar/publications")
+def get_calendar_publications(
+    start: datetime = Query(...),
+    end: datetime = Query(...),
+    status: str = Query("all"),
+    format: str = Query("all"),
+    platform: str = Query("all"),
+    current_user: User = Depends(get_current_user),
+):
+    if start.tzinfo is None or end.tzinfo is None or end <= start:
+        raise HTTPException(status_code=400, detail="A valid timezone-aware calendar date range is required.")
+    if status not in {"all", "scheduling", "scheduled", "published", "failed", "cancelled"}:
+        raise HTTPException(status_code=400, detail="Unknown publication status filter.")
+    if format not in {"all", "video", "social", "blog"}:
+        raise HTTPException(status_code=400, detail="Unknown format filter.")
+    if platform not in {"all", "youtube", "wordpress"}:
+        raise HTTPException(status_code=400, detail="Unknown platform filter.")
+
+    now = datetime.now(timezone.utc)
+    # Platforms publish scheduled posts independently. Refresh overdue records
+    # while the user is viewing the calendar so status survives app restarts.
+    for record_id in PublicationRecordService.due_for_refresh(
+        current_user.id, before=now, checked_before=now - timedelta(minutes=2),
+    ):
+        try:
+            PublicationSchedulerService.refresh(record_id)
+        except Exception as exc:
+            print(f"[Calendar] Status refresh failed for {record_id}: {exc}")
+
+    events = PublicationRecordService.list_for_user(
+        user_id=current_user.id, start=start, end=end,
+        status=status, fmt=format, platform=platform,
+    )
+    return {"publications": events}
+
+
+@router.post("/calendar/publications")
+def schedule_publication(
+    body: SchedulePublicationRequest,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(body.project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if body.format not in {"video", "social", "blog"}:
+        raise HTTPException(status_code=400, detail="Calendar scheduling currently supports Video, Shorts, and Blog.")
+    if body.scheduled_at.tzinfo is None:
+        raise HTTPException(status_code=400, detail="Choose a date and time with a timezone.")
+    scheduled_at = body.scheduled_at.astimezone(timezone.utc)
+    if scheduled_at <= datetime.now(timezone.utc) + timedelta(minutes=1):
+        raise HTTPException(status_code=400, detail="Choose a publish time at least one minute in the future.")
+
+    formats = project.get("formats") or ["video"]
+    if isinstance(formats, str):
+        try:
+            formats = json.loads(formats)
+        except Exception:
+            formats = ["video"]
+    if body.format not in formats:
+        raise HTTPException(status_code=400, detail="That format is not part of this project.")
+
+    platform = "wordpress" if body.format == "blog" else "youtube"
+    project_tracks = FormatTrackService.get_all(body.project_id)
+    video_track = next((t for t in project_tracks if t.get("format") == "video"), None)
+    if body.format == "video":
+        state = ProjectFullStateService.load(body.project_id)
+        if not state or (video_track or {}).get("status", project.get("status")) not in {"completed", "awaiting_publish", "published"}:
+            raise HTTPException(status_code=409, detail="The video must finish generating before it can be scheduled.")
+        title = (state.get("seo_data") or {}).get("title") or state.get("topic") or project.get("topic")
+    elif body.format == "blog":
+        state = BlogFullStateService.load(body.project_id)
+        track = FormatTrackService.get(body.project_id, "blog") or {}
+        if not state or track.get("status") not in {"completed", "awaiting_publish", "published"}:
+            raise HTTPException(status_code=409, detail="The blog must finish generating before it can be scheduled.")
+        title = (state.get("blog_content") or {}).get("title") or project.get("topic")
+    else:
+        state = SocialFullStateService.load(body.project_id)
+        track = FormatTrackService.get(body.project_id, "social") or {}
+        if not state or track.get("status") not in {"completed", "awaiting_publish", "published"}:
+            raise HTTPException(status_code=409, detail="The Short must finish generating before it can be scheduled.")
+        title = (state.get("seo_data") or {}).get("title") or project.get("topic")
+
+    if (state.get("publish_data") or {}).get("platforms", {}).get(platform):
+        raise HTTPException(status_code=409, detail="This item has already been published. It can’t be scheduled again.")
+    if body.format == "blog" and not (state.get("blog_content") or {}).get("title"):
+        raise HTTPException(status_code=409, detail="The blog content is not ready to publish.")
+    if body.format in {"video", "social"} and not state.get("video_path"):
+        raise HTTPException(status_code=409, detail="The rendered video is not ready to publish.")
+
+    record_id = None
+    try:
+        record_id = PublicationRecordService.create_scheduling(
+            user_id=current_user.id,
+            project_id=body.project_id,
+            fmt=body.format,
+            platform=platform,
+            title=title,
+            thumbnail_url="",
+            scheduled_at=scheduled_at,
+            timezone_name=body.timezone,
+        )
+        schedule_publication_task.delay(record_id)
+        return {"status": "scheduling", "publication_id": record_id}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception as exc:
+        if record_id:
+            PublicationRecordService.update(record_id, status="failed", last_error=str(exc)[:2000])
+        raise HTTPException(status_code=503, detail=f"Could not queue this schedule. Is Celery running? {exc}")
+
+
+@router.put("/calendar/publications/{publication_id}")
+def reschedule_publication(
+    publication_id: str,
+    body: ReschedulePublicationRequest,
+    current_user: User = Depends(get_current_user),
+):
+    if not PublicationRecordService.get_owned(publication_id, current_user.id):
+        raise HTTPException(status_code=404, detail="Publication not found.")
+    if body.scheduled_at.tzinfo is None:
+        raise HTTPException(status_code=400, detail="Choose a date and time with a timezone.")
+    scheduled_at = body.scheduled_at.astimezone(timezone.utc)
+    if scheduled_at <= datetime.now(timezone.utc) + timedelta(minutes=1):
+        raise HTTPException(status_code=400, detail="Choose a publish time at least one minute in the future.")
+    try:
+        return PublicationSchedulerService.reschedule(publication_id, scheduled_at, body.timezone)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not update the platform schedule: {exc}")
+
+
+@router.delete("/calendar/publications/{publication_id}")
+def cancel_publication(
+    publication_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    if not PublicationRecordService.get_owned(publication_id, current_user.id):
+        raise HTTPException(status_code=404, detail="Publication not found.")
+    try:
+        return PublicationSchedulerService.cancel(publication_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not cancel the platform schedule: {exc}")

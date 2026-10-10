@@ -23,3 +23,4 @@ class CreateProjectRequest(BaseModel):
     brand_profile: Optional[dict] = None
     include_brand_opening: bool = True
     include_brand_closing: bool = True
+    defer_publishing: bool = False

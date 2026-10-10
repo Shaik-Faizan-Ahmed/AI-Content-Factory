@@ -15,6 +15,26 @@ export const getProjects = async () => {
     return response.data
 }
 
+export const getCalendarPublications = async (params) => {
+    const response = await api.get("/calendar/publications", { params })
+    return response.data.publications || []
+}
+
+export const schedulePublication = async (payload) => {
+    const response = await api.post("/calendar/publications", payload)
+    return response.data
+}
+
+export const reschedulePublication = async (id, payload) => {
+    const response = await api.put(`/calendar/publications/${id}`, payload)
+    return response.data
+}
+
+export const cancelPublication = async (id) => {
+    const response = await api.delete(`/calendar/publications/${id}`)
+    return response.data
+}
+
 export const createProject = async (payload) => {
     const response = await api.post("/projects", payload)
     return response.data

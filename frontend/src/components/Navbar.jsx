@@ -62,6 +62,7 @@ function Navbar() {
                         {[
                             { label: "Dashboard", path: "/dashboard" },
                             { label: "Projects",  path: "/projects"  },
+                            { label: "Calendar",  path: "/calendar"  },
                             { label: "Generate",  path: "/generate"  },
                             { label: "Brand Profile", path: "/brand-profile" },
                         ].map(({ label, path }) => (

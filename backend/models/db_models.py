@@ -44,6 +44,7 @@ class Project(Base):
 
     user   = relationship("User", back_populates="projects")
     tracks = relationship("FormatTrack", back_populates="project", cascade="all, delete-orphan")
+    publications = relationship("PublicationRecord", back_populates="project", cascade="all, delete-orphan")
 
 
 class FormatTrack(Base):
@@ -65,6 +66,31 @@ class FormatTrack(Base):
     created_at   = Column(DateTime, default=datetime.utcnow)
 
     project = relationship("Project", back_populates="tracks")
+
+
+class PublicationRecord(Base):
+    """One destination-specific publish event for Calendar history and scheduling."""
+    __tablename__ = "publication_records"
+
+    id             = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id        = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id     = Column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    format         = Column(String(50), nullable=False, index=True)
+    platform       = Column(String(50), nullable=False, index=True)
+    title          = Column(String(500), nullable=False, default="")
+    thumbnail_url  = Column(Text, nullable=True)
+    status         = Column(String(30), nullable=False, default="scheduling", index=True)
+    scheduled_at   = Column(DateTime, nullable=True, index=True)  # UTC, stored naive for MySQL compatibility
+    published_at   = Column(DateTime, nullable=True, index=True)
+    timezone       = Column(String(100), nullable=False, default="UTC")
+    external_id    = Column(String(255), nullable=True)
+    external_url   = Column(Text, nullable=True)
+    last_error     = Column(Text, nullable=True)
+    checked_at     = Column(DateTime, nullable=True)
+    created_at     = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at     = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    project = relationship("Project", back_populates="publications")
 
 
 class PlatformConnection(Base):

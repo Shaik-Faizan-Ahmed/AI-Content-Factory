@@ -44,6 +44,7 @@ class ProjectFullStateService:
             "brand_profile":        getattr(state, "brand_profile", {}),
             "include_brand_opening": getattr(state, "include_brand_opening", True),
             "include_brand_closing": getattr(state, "include_brand_closing", True),
+            "defer_publishing":     getattr(state, "defer_publishing", False),
             "status":               registry_entry.get("status", state.status),
             "current_step":         registry_entry.get("current_step", state.current_step),
             "progress":             registry_entry.get("progress", state.progress),

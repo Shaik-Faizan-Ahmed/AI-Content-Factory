@@ -420,11 +420,10 @@ export default function ProjectWorkspacePage() {
                                         {publishing ? "Publishing..." : "Publish now"}
                                     </button>
                                     <button
-                                        disabled
-                                        title="Scheduled publishing isn't built yet"
-                                        style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "600", color: "#bbb", background: "#f7f7f7", border: "1px solid #ececec", borderRadius: "8px", cursor: "not-allowed" }}
+                                        onClick={() => navigate(`/calendar?project_id=${id}`)}
+                                        style={{ width: "100%", padding: "11px", fontSize: "13.5px", fontWeight: "600", color: "#1a1a1a", background: "#f7f7f7", border: "1px solid #ececec", borderRadius: "8px", cursor: "pointer" }}
                                     >
-                                        Schedule (coming soon)
+                                        Schedule
                                     </button>
                                 </>
                             )}

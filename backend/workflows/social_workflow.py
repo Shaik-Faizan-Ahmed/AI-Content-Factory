@@ -158,7 +158,7 @@ class SocialWorkflow:
                     state = self._run_stage(state, stage_name, self.agent_map[stage_name])
                     self._pause_if_review(state, stage_name)
                 elif stage_name == "social_publishing":
-                    if state.mode == "review":
+                    if state.mode == "review" and not state.defer_publishing:
                         FormatTrackService.update(
                             project_id=state.parent_project_id,
                             format="social",
@@ -168,7 +168,8 @@ class SocialWorkflow:
                         )
                         SocialFullStateService.save(state)
                         ContinueFlagService.wait_for_continue(state.parent_project_id, "social_publishing")
-                    state = self._run_stage(state, stage_name, self.agent_map[stage_name])
+                    if not state.defer_publishing:
+                        state = self._run_stage(state, stage_name, self.agent_map[stage_name])
                 else:
                     state = self._run_stage(state, stage_name, self.agent_map[stage_name])
                     self._pause_if_review(state, stage_name)
@@ -218,7 +219,7 @@ class SocialWorkflow:
             SocialFullStateService.save(state)
             self._pause_if_review(state, "social_seo_generation")
 
-            if state.mode == "review":
+            if state.mode == "review" and not state.defer_publishing:
                 FormatTrackService.update(
                     project_id=state.parent_project_id,
                     format="social",
@@ -229,7 +230,8 @@ class SocialWorkflow:
                 SocialFullStateService.save(state)
                 ContinueFlagService.wait_for_continue(state.parent_project_id, "social_publishing")
 
-            state = self.publish_agent.run(state)
+            if not state.defer_publishing:
+                state = self.publish_agent.run(state)
             if state.publish_data.get("platforms"):
                 FormatTrackService.mark_published(state.parent_project_id, "social")
             else:

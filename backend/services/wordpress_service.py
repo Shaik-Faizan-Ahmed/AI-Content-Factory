@@ -3,6 +3,7 @@ import urllib.request
 import urllib.error
 import urllib.parse
 import base64
+from datetime import datetime, timezone
 
 
 class WordPressService:
@@ -75,6 +76,7 @@ class WordPressService:
         featured_media_id: int = None,
         categories: list = None,
         status: str = "publish",
+        scheduled_at: datetime | None = None,
     ) -> dict:
         """
         Creates a WordPress post via POST /wp-json/wp/v2/posts.
@@ -88,6 +90,9 @@ class WordPressService:
             "excerpt": excerpt,
             "status":  status,
         }
+        if scheduled_at is not None:
+            utc_time = scheduled_at.astimezone(timezone.utc) if scheduled_at.tzinfo else scheduled_at.replace(tzinfo=timezone.utc)
+            payload["date_gmt"] = utc_time.strftime("%Y-%m-%dT%H:%M:%S")
         if tags:
             payload["tags"] = tags
         if categories:
@@ -112,10 +117,57 @@ class WordPressService:
                 return {
                     "post_id": result.get("id"),
                     "url":     result.get("link", ""),
+                    "status":  result.get("status", status),
                 }
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", errors="ignore")
             raise ValueError(f"WordPress publish failed (HTTP {e.code}): {body[:200]}")
+        except urllib.error.URLError as e:
+            raise ValueError(f"Could not reach WordPress: {e.reason}")
+
+    @classmethod
+    def get_post(cls, site_url: str, username: str, app_password: str, post_id: str | int) -> dict:
+        url = f"{cls._base_url(site_url)}/posts/{urllib.parse.quote(str(post_id))}?context=edit"
+        req = urllib.request.Request(url, headers={
+            "Authorization": cls._auth_header(username, app_password),
+            "Accept": "application/json",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="ignore")
+            raise ValueError(f"WordPress post lookup failed (HTTP {e.code}): {body[:200]}")
+        except urllib.error.URLError as e:
+            raise ValueError(f"Could not reach WordPress: {e.reason}")
+
+    @classmethod
+    def update_post(cls, site_url: str, username: str, app_password: str, post_id: str | int,
+                    *, status: str | None = None, scheduled_at: datetime | None = None) -> dict:
+        payload = {}
+        if status:
+            payload["status"] = status
+        if scheduled_at is not None:
+            utc_time = scheduled_at.astimezone(timezone.utc) if scheduled_at.tzinfo else scheduled_at.replace(tzinfo=timezone.utc)
+            payload["date_gmt"] = utc_time.strftime("%Y-%m-%dT%H:%M:%S")
+            payload["status"] = "future"
+        url = f"{cls._base_url(site_url)}/posts/{urllib.parse.quote(str(post_id))}"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": cls._auth_header(username, app_password),
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="ignore")
+            raise ValueError(f"WordPress post update failed (HTTP {e.code}): {body[:200]}")
         except urllib.error.URLError as e:
             raise ValueError(f"Could not reach WordPress: {e.reason}")
 

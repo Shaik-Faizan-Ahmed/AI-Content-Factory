@@ -18,6 +18,7 @@ class BlogFullStateService:
             "topic":                state.topic,
             "language":             state.language,
             "mode":                 state.mode,
+            "defer_publishing":    state.defer_publishing,
             "user_id":              state.user_id,
             "ai_model":             state.ai_model,
             "blog_settings":        state.blog_settings,

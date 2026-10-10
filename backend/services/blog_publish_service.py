@@ -92,7 +92,7 @@ class BlogPublishService:
         return "\n".join(before) + rendered_body + "\n" + "\n".join(after)
 
     @staticmethod
-    def publish(state) -> dict:
+    def publish(state, scheduled_at=None, timezone_name="UTC") -> dict:
         blog = dict(state.blog_content or {})
         body = BlogCompilerService.recover_markdown_body(blog)
         word_count = len(body.split())
@@ -109,23 +109,39 @@ class BlogPublishService:
         publish_file = publish_dir / "publish.json"
 
         publish_data = {
-            "status":       "published",
+            "status":       "scheduled" if scheduled_at else "published",
             "project_id":   state.project_id,
-            "published_at": datetime.now().isoformat(),
+            "published_at": None if scheduled_at else datetime.now().isoformat(),
+            "scheduled_at": scheduled_at.isoformat() if scheduled_at else None,
             "platforms":    {},
         }
 
-        wp_url = BlogPublishService._publish_wordpress(state)
-        if wp_url:
-            publish_data["platforms"]["wordpress"] = wp_url
+        wp_result = BlogPublishService._publish_wordpress(
+            state,
+            status="future" if scheduled_at else "publish",
+            scheduled_at=scheduled_at,
+            strict=bool(scheduled_at),
+        )
+        if wp_result.get("url"):
+            publish_data["platforms"]["wordpress"] = wp_result["url"]
+            publish_data["post_id"] = wp_result.get("post_id")
+            publish_data["external_id"] = wp_result.get("post_id")
 
         with open(publish_file, "w", encoding="utf-8") as f:
             json.dump(publish_data, f, indent=2, ensure_ascii=False)
 
+        if not scheduled_at and wp_result.get("url"):
+            from services.publication_record_service import PublicationRecordService
+            PublicationRecordService.record_published(
+                user_id=getattr(state, "user_id", ""), project_id=state.project_id,
+                fmt="blog", platform="wordpress", title=blog.get("title", state.topic),
+                url=wp_result["url"], external_id=wp_result.get("post_id"),
+                thumbnail_url=getattr(state, "cover_image_path", ""),
+            )
         return publish_data
 
     @staticmethod
-    def _publish_wordpress(state) -> str:
+    def _publish_wordpress(state, status="publish", scheduled_at=None, strict=False) -> dict:
         db = SessionLocal()
         try:
             conn = db.query(PlatformConnection).filter(
@@ -134,7 +150,9 @@ class BlogPublishService:
             ).first()
             if not conn:
                 print("[BlogPublishService] No WordPress connection found for user — skipping publish.")
-                return ""
+                if strict:
+                    raise ValueError("WordPress is not connected. Connect it in Settings before scheduling a blog post.")
+                return {}
 
             site_url     = conn.channel_id      # site_url stored here, see wordpress_routes.py
             username     = conn.refresh_token    # username stored here, see wordpress_routes.py
@@ -195,11 +213,15 @@ class BlogPublishService:
                 tags=tag_ids,
                 categories=category_ids,
                 featured_media_id=featured_media_id,
+                status=status,
+                scheduled_at=scheduled_at,
             )
-            print(f"[BlogPublishService] WordPress publish successful: {result.get('url')}")
-            return result.get("url", "")
+            print(f"[BlogPublishService] WordPress {status} successful: {result.get('url')}")
+            return result
         except Exception as e:
             print(f"[BlogPublishService] WordPress publish failed: {e}")
-            return ""
+            if strict:
+                raise
+            return {}
         finally:
             db.close()

@@ -14,6 +14,7 @@ from services.project_full_state_service import ProjectFullStateService
 from services.blog_full_state_service import BlogFullStateService
 from services.podcast_full_state_service import PodcastFullStateService
 from services.continue_flag_service import ContinueFlagService
+from services.publication_scheduler_service import PublicationSchedulerService
 
 VALID_STATE_FIELDS  = set(ProjectState.__dataclass_fields__.keys())
 VALID_BLOG_FIELDS   = set(BlogTrackState.__dataclass_fields__.keys())
@@ -145,3 +146,9 @@ def regenerate_podcast_stage_task(self, state_dict: dict, stage: str):
         return {"status": "ok", "stage": stage}
     except Exception as e:
         return {"status": "error", "stage": stage, "message": str(e)}
+
+
+@celery_app.task(name="pipeline.schedule_publication", bind=True, max_retries=0)
+def schedule_publication_task(self, publication_id: str):
+    PublicationSchedulerService.execute(publication_id)
+    return {"status": "processed", "publication_id": publication_id}

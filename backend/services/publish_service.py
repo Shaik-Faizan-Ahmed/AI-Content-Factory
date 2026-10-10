@@ -36,7 +36,7 @@ class PublishService:
         return publish_data
 
     @staticmethod
-    def _publish_youtube(state) -> str:
+    def _publish_youtube(state, publish_at: str | None = None, strict: bool = False, record_calendar: bool = True) -> str:
         db = SessionLocal()
         try:
             conn = db.query(PlatformConnection).filter(
@@ -45,6 +45,8 @@ class PublishService:
             ).first()
             if not conn:
                 print("No YouTube connection found for user — skipping upload.")
+                if strict:
+                    raise ValueError("YouTube is not connected. Connect it in Settings before scheduling this video.")
                 return ""
 
             thumbnail_path = state.thumbnail_paths[0] if state.thumbnail_paths else ""
@@ -70,11 +72,26 @@ class PublishService:
                 video_path     = state.video_path,
                 thumbnail_path = thumbnail_path,
                 seo_data       = seo_data,
+                publish_at     = publish_at,
             )
-            print(f"YouTube upload successful: {url}")
+            print(f"YouTube {'scheduled' if publish_at else 'upload'} successful: {url}")
+            if record_calendar and not publish_at:
+                try:
+                    from services.publication_record_service import PublicationRecordService
+                    fmt = "social" if getattr(state, "parent_project_id", "") else "video"
+                    real_project_id = getattr(state, "parent_project_id", "") or state.project_id
+                    PublicationRecordService.record_published(
+                        user_id=getattr(state, "user_id", ""), project_id=real_project_id,
+                        fmt=fmt, platform="youtube", title=seo_data.get("title") or state.topic,
+                        url=url, external_id=url.rsplit("v=", 1)[-1],
+                    )
+                except Exception as record_error:
+                    print(f"[PublishService] Could not save calendar history: {record_error}")
             return url
         except Exception as e:
             print(f"YouTube upload failed: {e}")
+            if strict:
+                raise
             return ""
         finally:
             db.close()

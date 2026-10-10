@@ -30,6 +30,7 @@ class SocialFullStateService:
             "style":                state.style,
             "language":             state.language,
             "mode":                 state.mode,
+            "defer_publishing":    state.defer_publishing,
             "user_id":              state.user_id,
             "publish_platforms":    state.publish_platforms,
             "custom_script":        state.custom_script,
