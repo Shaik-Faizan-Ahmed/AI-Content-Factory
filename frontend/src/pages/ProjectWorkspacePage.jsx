@@ -274,7 +274,6 @@ export default function ProjectWorkspacePage() {
         : activeFormat === "social" ? SOCIAL_STAGES
         : activeFormat === "podcast" ? PODCAST_STAGES
         : VIDEO_STAGES
-
     return (
         <Shell>
             <div style={{ display: "flex", height: "calc(100vh - 56px)" }}>

@@ -95,12 +95,8 @@ class BlogPublishService:
     def publish(state, scheduled_at=None, timezone_name="UTC") -> dict:
         blog = dict(state.blog_content or {})
         body = BlogCompilerService.recover_markdown_body(blog)
-        word_count = len(body.split())
-        if word_count < 35:
-            raise ValueError(
-                f"Refusing to publish an incomplete blog article ({word_count} words). "
-                "Regenerate the blog content first."
-            )
+        if not body.strip():
+            raise ValueError("The blog has no generated content to publish.")
         blog["body"] = body
         state.blog_content = blog
 

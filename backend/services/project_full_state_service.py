@@ -50,6 +50,8 @@ class ProjectFullStateService:
             "progress":             registry_entry.get("progress", state.progress),
             "research":             state.research,
             "sources":              getattr(state, "sources", []),
+            "evidence_chunks":      getattr(state, "evidence_chunks", []),
+            "research_warnings":    getattr(state, "research_warnings", []),
             "content_intent_graph": getattr(state, "content_intent_graph", {}),
             "script":               state.script,
             "scene_plan":           state.scene_plan,

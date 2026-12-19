@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAuth } from "../context/AuthContext"
 
-function Navbar() {
+function Navbar({ transparent = false, glass = false, hidden = false }) {
     const navigate = useNavigate()
     const { user, logout } = useAuth()
     const [dropdownOpen, setDropdownOpen] = useState(false)
@@ -29,7 +29,14 @@ function Navbar() {
             position: "fixed",
             top: 0, left: 0, right: 0,
             zIndex: 1000,
-            background: "#ffffff",
+            transform: hidden ? "translateY(-110%)" : "translateY(0)",
+            opacity: hidden ? 0 : 1,
+            pointerEvents: hidden ? "none" : "auto",
+            transition: "transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease, background 260ms ease",
+            background: transparent ? "transparent" : glass ? "rgba(255,255,255,0.82)" : "#ffffff",
+            backdropFilter: glass ? "blur(16px)" : "none",
+            WebkitBackdropFilter: glass ? "blur(16px)" : "none",
+            borderBottom: glass ? "1px solid rgba(25,30,38,0.08)" : "none",
             boxSizing: "border-box",
             padding: "0 40px",
             display: "flex",
@@ -44,14 +51,14 @@ function Navbar() {
                 width: "100%",
                 height: "32px",
                 boxSizing: "border-box",
-                color: "rgb(12,12,12)",
+                color: transparent ? "#ffffff" : "rgb(12,12,12)",
                 position: "relative",
             }}>
 
                 {/* LOGO */}
                 <div
                     onClick={() => navigate(user ? "/dashboard" : "/")}
-                    style={{ fontWeight: "700", fontSize: "18px", color: "rgb(12,12,12)", letterSpacing: "-0.5px", cursor: "pointer", lineHeight: "24px", userSelect: "none" }}
+                    style={{ fontWeight: "700", fontSize: "18px", color: transparent ? "#ffffff" : "rgb(12,12,12)", letterSpacing: "-0.5px", cursor: "pointer", lineHeight: "24px", userSelect: "none" }}
                 >
                     nova
                 </div>
@@ -69,7 +76,7 @@ function Navbar() {
                             <a
                                 key={label}
                                 onClick={() => navigate(path)}
-                                style={{ fontSize: "11px", fontWeight: "600", letterSpacing: "0.09em", color: "rgb(12,12,12)", textDecoration: "none", lineHeight: "24px", opacity: 0.9, cursor: "pointer" }}
+                                style={{ fontSize: "11px", fontWeight: "600", letterSpacing: "0.09em", color: transparent ? "#ffffff" : "rgb(12,12,12)", textDecoration: "none", lineHeight: "24px", opacity: 0.9, cursor: "pointer" }}
                             >
                                 {label.toUpperCase()}
                             </a>
@@ -89,8 +96,8 @@ function Navbar() {
                                     width: "34px",
                                     height: "34px",
                                     borderRadius: "50%",
-                                    border: "1.5px solid rgb(200,200,200)",
-                                    background: "rgb(12,12,12)",
+                                    border: transparent ? "1.5px solid rgba(255,255,255,0.75)" : "1.5px solid rgb(200,200,200)",
+                                    background: transparent ? "rgba(255,255,255,0.15)" : "rgb(12,12,12)",
                                     color: "#fff",
                                     fontSize: "14px",
                                     fontWeight: "600",
@@ -139,7 +146,7 @@ function Navbar() {
                         <>
                             <button
                                 onClick={() => navigate("/login")}
-                                style={{ padding: "5px 14px", fontSize: "12.5px", fontWeight: "500", color: "rgb(12,12,12)", background: "transparent", border: "1px solid rgb(200,200,200)", borderRadius: "999px", cursor: "pointer", lineHeight: "20px", whiteSpace: "nowrap" }}
+                                style={{ padding: "5px 14px", fontSize: "12.5px", fontWeight: "500", color: transparent ? "#ffffff" : "rgb(12,12,12)", background: "transparent", border: transparent ? "1px solid rgba(255,255,255,0.65)" : "1px solid rgb(200,200,200)", borderRadius: "999px", cursor: "pointer", lineHeight: "20px", whiteSpace: "nowrap" }}
                             >
                                 Sign In
                             </button>

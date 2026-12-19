@@ -34,6 +34,7 @@ class OllamaService:
     def __init__(self):
         self.base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
         self.model = os.getenv("OLLAMA_MODEL", "llama3.1")
+        self.num_ctx = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
 
     def generate(self, prompt: str, timeout: int = 180) -> str:
         return self._call(prompt, schema=None, timeout=timeout)
@@ -64,6 +65,10 @@ class OllamaService:
             "stream": False,
             "options": {
                 "num_predict": 4096,
+                # Long structured blog prompts include research and citations.
+                # Ollama's small default context can otherwise truncate the
+                # instructions before the model reaches the requested length.
+                "num_ctx": self.num_ctx,
                 "temperature": 0.3,
             },
         }

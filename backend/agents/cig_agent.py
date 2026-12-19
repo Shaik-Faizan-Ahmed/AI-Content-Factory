@@ -22,9 +22,14 @@ class CIGAgent:
             sources=state.sources,
             ai_model=state.ai_model,
             language=state.language,
+            evidence_chunks=state.evidence_chunks,
+            retrieval_warnings=state.research_warnings,
         )
 
         state.content_intent_graph = cig
+        state.research_warnings = list(dict.fromkeys(
+            (state.research_warnings or []) + (cig.get("grounding_warnings") or [])
+        ))
 
         ProjectStatusService.update(
             project_id=state.project_id,
@@ -36,7 +41,8 @@ class CIGAgent:
         print(
             f"[CIGAgent] CIG built — "
             f"{len(cig.get('key_points', []))} key points, "
-            f"{len(cig.get('structure', []))} beats, "
+            f"{len(cig.get('narrative', []))} narrative sections, "
+            f"grounding: {cig.get('grounding_status', 'unknown')}, "
             f"hook: {cig.get('hook', '')[:60]}..."
         )
 

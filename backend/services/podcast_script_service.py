@@ -31,6 +31,7 @@ import re
 from services.ai_service import AIService
 from services.json_service import JsonService
 from services.brand_profile_service import BrandProfileService
+from services.cig_accessors import key_point_evidence_label, key_point_text, narrative_sections
 
 # Words per minute for natural conversational speech
 _WPM = 130
@@ -143,17 +144,17 @@ class PodcastScriptService:
 
         hook        = cig.get("hook", "")
         key_points  = cig.get("key_points", [])
-        structure   = cig.get("structure", cig.get("sections", []))
+        structure   = narrative_sections(cig)
         tone        = cig.get("tone", "conversational")
         audience    = cig.get("audience", "general audience")
         conclusion  = cig.get("conclusion", "")
 
         kp_text = "\n".join(
-            f"- {kp['point'] if isinstance(kp, dict) else kp}"
+            f"- {key_point_text(kp)}{key_point_evidence_label(kp)}"
             for kp in key_points[:8]
         )
         struct_text = "\n".join(
-            f"- {b['beat'] if isinstance(b, dict) else b}"
+            f"- {b['title']}: {b['intent']}"
             for b in structure[:6]
         )
 
@@ -195,6 +196,9 @@ Key points to cover (weave naturally into conversation):
 
 Narrative structure beats:
 {struct_text}
+
+Grounding status: {cig.get('grounding_status', 'legacy/unknown')}
+Grounding warnings: {"; ".join(cig.get('grounding_warnings', [])) or 'None'}
 
 Closing thought:
 {conclusion}

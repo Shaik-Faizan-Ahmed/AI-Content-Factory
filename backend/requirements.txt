@@ -5,6 +5,7 @@ pymysql
 python-jose[cryptography]
 bcrypt
 pydantic
+sentence-transformers==5.5.1
 python-dotenv
 requests
 markdown

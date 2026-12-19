@@ -54,8 +54,8 @@ class BlogImagesService:
             uploaded_path = Path(settings.get("uploaded_image_path", "")).resolve()
             if uploaded_path != output_path.resolve() or not uploaded_path.is_file():
                 raise ValueError("Uploaded cover image was not prepared in project storage.")
-                BrandProfileService.apply_image_mark(str(output_path), brand_profile)
-                return str(output_path), {"kind": "uploaded"}
+            BrandProfileService.apply_image_mark(str(output_path), brand_profile)
+            return str(output_path), {"kind": "uploaded"}
         if mode == "web":
             image_url = settings.get("image_url", "")
             if image_url:
@@ -94,6 +94,9 @@ class BlogImagesService:
             if detail:
                 message += f" {detail}"
             raise ValueError(message)
+
+        if mode != "generate":
+            raise ValueError(f"Unsupported blog cover image mode: {mode}")
 
         try:
             common = BrandProfileService.section(brand_profile, "common")

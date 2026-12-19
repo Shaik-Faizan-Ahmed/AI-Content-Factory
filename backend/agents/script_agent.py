@@ -3,6 +3,7 @@ from models.project_state import ProjectState
 from services.ai_service import AIService
 from services.project_status_service import ProjectStatusService
 from services.brand_profile_service import BrandProfileService
+from services.cig_accessors import key_point_evidence_label, key_point_text, narrative_sections
 
 
 class ScriptAgent:
@@ -54,12 +55,13 @@ class ScriptAgent:
 
         if cig and cig.get("key_points"):
             key_points_text = "\n".join([
-                f"- {kp.get('point', '')} [importance: {kp.get('importance', 'medium')}]"
+                f"- {key_point_text(kp)} [importance: {kp.get('importance', 'medium')}]"
+                f"{key_point_evidence_label(kp)}"
                 for kp in cig.get("key_points", [])
             ])
             structure_text = "\n".join([
-                f"{i+1}. {beat.get('beat', '')}: {beat.get('description', '')}"
-                for i, beat in enumerate(cig.get("structure", []))
+                f"{beat.get('position', i+1)}. {beat.get('title', '')}: {beat.get('intent', '')}"
+                for i, beat in enumerate(narrative_sections(cig))
             ])
             content_context = f"""CONTENT INTENT GRAPH (structured content intelligence — use this as your primary source):
 
@@ -76,7 +78,10 @@ Narrative Structure to Follow:
 {structure_text}
 
 Raw Research (additional context):
-{state.research[:1000] if state.research else 'None'}"""
+{state.research[:1000] if state.research else 'None'}
+
+Grounding status: {cig.get('grounding_status', 'legacy/unknown')}
+Grounding warnings: {"; ".join(cig.get('grounding_warnings', [])) or 'None'}"""
         else:
             content_context = f"""Research (use this as your factual source of truth):
 {state.research}"""

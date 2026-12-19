@@ -107,26 +107,32 @@ class WebSearchService:
             return []
 
         raw = []
-        for item in data.get("organic_results", []):
+        for position, item in enumerate(data.get("organic_results", []), start=1):
             url   = item.get("link", "")
             title = item.get("title", "")
             score = _score_url(url, title)
-            if score < 0:
-                print(f"[WebSearchService] Skipping penalised source: {url}")
-                continue
+            host = urllib.parse.urlsplit(url).hostname or ""
             raw.append({
                 "title":     title,
                 "url":       url,
                 "snippet":   item.get("snippet", ""),
                 "score":     score,
-                "authority": _authority_label(score),
+                "authority_score": max(0, score),
+                "authority": _authority_label(max(0, score)),
+                "domain":    host.lower().removeprefix("www."),
+                "search_rank": position,
+                "penalised_source": score < 0,
             })
 
-        raw.sort(key=lambda r: r["score"], reverse=True)
+        # Keep the search engine's relevance order. Domain reputation and
+        # keyword penalties remain metadata for downstream ranking rather
+        # than hard filters that can discard a relevant result.
+        raw.sort(key=lambda r: (r["search_rank"], r["penalised_source"], -r["authority_score"]))
         results = raw[:num]
 
-        print(f"[WebSearchService] '{query}' → {len(results)} results (sorted by authority)")
+        print(f"[WebSearchService] '{query}' → {len(results)} results (search relevance retained; authority recorded)")
         for r in results:
-            print(f"  [{r['authority']}] {r['url']}")
+            flag = " [review source quality]" if r["penalised_source"] else ""
+            print(f"  [{r['authority']}] {r['url']}{flag}")
 
         return results

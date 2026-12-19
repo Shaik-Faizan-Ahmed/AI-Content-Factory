@@ -178,6 +178,18 @@ def get_projects(current_user: User = Depends(get_current_user)):
             if thumb:
                 p["thumbnail_url"] = thumb
                 ProjectRegistryService.update_project(p["project_id"], {"thumbnail_url": thumb})
+        # Include lightweight per-format status so dashboard consumers can
+        # surface a failed or review-ready secondary track independently of
+        # the parent project's (video or rolled-up) status.
+        p["track_summaries"] = [
+            {
+                "format": track.get("format"),
+                "status": track.get("status"),
+                "current_step": track.get("current_step"),
+                "progress": track.get("progress"),
+            }
+            for track in FormatTrackService.get_all(p["project_id"])
+        ]
     return projects
 
 
@@ -189,6 +201,9 @@ def get_project(
     project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    state = ProjectFullStateService.load(project_id) or {}
+    project["research_warnings"] = state.get("research_warnings", [])
+    project["grounding_status"] = (state.get("content_intent_graph") or {}).get("grounding_status", "pending")
     return project
 
 

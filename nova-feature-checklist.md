@@ -48,17 +48,17 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 ---
 
 ## 3. RAG and Research Intelligence
-- [x] Retrieval Augmented Generation — SerpAPI search → scrape → grounded prompt; source-quality and truncation fixes applied (see Known Issues — fix landed, not yet re-verified live)
+- [x] Hybrid retrieval pipeline — SerpAPI search → page extraction/snippet fallback → overlapping passages → BM25 + local sentence-transformer semantic ranking with reciprocal-rank fusion → selected evidence passages in generation prompts. Evidence/source IDs and explicit fallback warnings are persisted. The embedding model runs locally; web search still requires SerpAPI and internet access.
 - [x] Source citation tracking — `state.sources` persisted to `state.json`, rendered as Sources card in frontend
 - [ ] Competitor content analysis
 - [ ] Trend detection / topic suggestions
 - [ ] Semantic deduplication (vector similarity on past projects)
-- [x] Knowledge grounding — authority-labeled context + boilerplate stripping now in place (see Known Issues)
+- [~] Evidence-aware generation — CIG key points, including those labeled as interpretation, link to source/passage IDs and include a quote-presence check; warnings are shown when evidence is missing, snippet-only, or unverified. Quote matching does not establish semantic entailment, and the generated research summary/hook do not yet have an automated claim-level verifier.
 
 ---
 
 ## 4. Content Intent Graph
-- [x] `ContentIntentGraphService` — builds structured CIG from research: topic, summary, hook, key_points (5-10 with source_url + importance), structure (narrative beats), tone, audience, keywords
+- [x] `ContentIntentGraphService` — builds a schema-constrained, versioned CIG with topic, summary, hook, key_points, ordered narrative sections, tone, audience, keywords, source snapshot, evidence passages, and grounding warnings; applies one bounded corrective retry
 - [x] `CIGAgent` — stage between Research and Script; saves to `state.content_intent_graph`
 - [x] `ScriptAgent` — consumes CIG key_points + structure instead of raw research prose
 - [x] `SEOService` — consumes CIG keywords + audience instead of raw research
@@ -291,13 +291,15 @@ Built entirely from reading WordPress REST API documentation/patterns (Applicati
 New blog content uses a flexible structured envelope: article type is user-selected or inferred; sections contain ordered content blocks; takeaways, conclusion, FAQs, CTA, and closing question are optional. The app assembles Markdown instead of asking the model to produce a long Markdown string inside JSON. Supplied source URLs are allowlisted, cited by ID, and rendered as links; the frontend supports the app's generated paragraphs, headings, lists, quotes, and links. Type-aware instructions cover news, explainers, how-to, opinion, listicles, reviews/comparisons, profiles, case studies, interviews, announcements, and evergreen guides. The canonical format is documented in `docs/blog-post-template.md`. Needs generation checks across several article types with the configured AI model.
 
 ### Blog Configure settings (implemented and live-checked)
-Blog now has a dedicated Configure page parallel to Video. It collects article type, suggested headline, audience, tone, type-aware length (with one retry for short output), free-text instructions, layout modules (TOC, takeaways, FAQs, applicable pros/cons, callouts), and cover-image mode (AI, upload, online search, skip). Settings flow through the generation request into `BlogTrackState`; enabled modules are returned as structured fields and rendered in app preview, HTML download, and WordPress output. Topic and shared language/AI/mode settings are not duplicated. Online image search applies a reuse-rights filter, preserves source/license notes, and validates the selected result again before download. The user confirmed these settings work.
+Blog now has a dedicated Configure page parallel to Video. It collects article type, suggested headline, audience, tone, type-aware length, free-text instructions, layout modules (TOC, takeaways, FAQs, applicable pros/cons, callouts), and cover-image mode (AI, upload, online search, skip). Settings flow through the generation request into `BlogTrackState`; enabled modules are returned as structured fields and rendered in app preview, HTML download, and WordPress output. Topic and shared language/AI/mode settings are not duplicated. Online image search applies a reuse-rights filter, preserves source/license notes, and validates the selected result again before download. The uploaded-cover fallthrough bug is fixed; this fix still needs a fresh live generation check.
 
-### Future enhancement: long-form blog depth and research transparency (non-urgent)
-The Mughal history generation showed that an In-depth request can still produce a very short article: the saved project requested 1,400–2,000 words but produced 216. The compiler retried once and recorded a shortfall warning, while publishing still allowed the post. The project also had no retrieved source records, so research fell back to model knowledge. This is a quality improvement to schedule when convenient, not an emergency or a blocker for current work.
+### Long-form blog depth and publishing gate (implementation updated; needs live verification)
+Earlier Mughal and Apollo test projects remained far below their requested word ranges after a single whole-article retry, and the short drafts could still publish. The compiler now sets article-type-aware section minimums, gives section-level depth guidance, retries short drafts up to twice, counts the article prose without source-list inflation, and marks any unresolved shortfall as not publishable. The WordPress publisher now blocks a below-target post with a clear error. Existing drafts are unchanged.
 
-- [ ] Improve long-form generation with an article-type-aware outline and section-level depth targets, so broad topics receive meaningful coverage instead of a few thin sections.
-- [ ] Make shortfall handling explicit: show the requested range and actual count, then consider another expansion pass or a clear warning/confirmation before publishing an article that materially misses its selected length.
+- [~] Verify the new section targets and bounded expansion against in-depth explainer, in-depth news, and standard posts using both local and cloud models.
+- [x] Make shortfall handling explicit: show the requested range and actual count; after bounded retries, prevent an under-target draft from being published.
+- [x] Remove source links from between paragraphs and render cited sources together at the end of the post.
+- [x] Keep internal CIG intent cues such as “inform” out of visible section headings, with prompt guidance and heading cleanup.
 - [ ] Surface research availability and source coverage. When retrieval returns no sources, make the fallback to model knowledge clear and avoid presenting unverified references as retrieved sources.
 - [ ] Record the actual provider used for each generation (Ollama or Gemini), including fallback events, so quality issues can be diagnosed against the model that produced the draft.
 - [ ] Verify the improvement with in-depth posts across local and cloud model paths, including a broad historical topic and a short news item to ensure type-appropriate length remains intact.
@@ -332,13 +334,27 @@ Surfaced while building out the Blog format; parking here rather than building s
 
 ## Next Up — Phase 5 Remaining Work
 
-**Goal:** Verify the RAG accuracy fix and finish the remaining format and localization work.
+**Goal:** Live-check the new local hybrid retrieval and evidence-aware CIG with real search results, then finish the remaining format and localization work.
 
 **Order:**
-1. Live-verify the RAG fix against the original "Cockroach Janatha Party" case or a similar topic using the real SerpAPI key.
+1. Live-verify retrieval quality against the original "Cockroach Janatha Party" case or a similar topic using the configured SerpAPI key; inspect selected passages, CIG evidence links, and warnings.
 2. Enforce the selected language in SEO metadata and subtitle/voice generation.
 3. Build Newsletter format, reusing the Blog pipeline where appropriate.
 4. Presentation/slide deck format.
 
 ### Shared content settings (product direction; not implemented)
 The following controls should be available as common content settings, reusable across formats wherever relevant, rather than duplicated in a blog-only settings page: key points to include; research/source preference (user-provided sources, requested research, or user notes); optional SEO target and related keywords; and an optional call to action. They remain optional, and each format should ignore settings that do not apply. Keep these shared inputs distinct from format-specific article structure. Product direction is recorded in `docs/blog-post-template.md`; frontend/backend implementation is future work.
+
+### Future engineering hardening — RAG, CIG, and storage
+
+These are improvements for a later reliability/security pass; they are not blockers for the current local academic project.
+
+- [x] **RAG evidence traceability (initial implementation):** sources have stable IDs, retrieved passages are persisted with the project, and factual CIG points carry source/passage references plus quote-presence results. Missing evidence is visibly warned about and generation continues as requested.
+- [x] **Formal, versioned CIG contract (initial implementation):** a Pydantic schema validates CIG output before format generation; the service makes one corrective retry and gives a clear error if validation still fails. Legacy key-point and narrative fields are adapted when consumed. Full migration of old project snapshots remains a separate compatibility check.
+- [~] **Claim-support checks:** every CIG key point, including one labeled as interpretation, requests evidence IDs and quotes, then validates that the quote occurs in the referenced passage. This is a traceability check only, not semantic entailment; a local claim-support verifier and measured evaluation remain future work. Interpretation is distinguished from factual claims but does not bypass evidence checks.
+- [~] **CIG quality gate:** schema-invalid output stops the shared stage; missing or weak evidence is surfaced as a warning and generation continues. A configurable policy for blocking publication on unsupported claims remains future work.
+- [ ] **Brand precedence and format adapters:** document and enforce the precedence `explicit project settings > Brand Profile > CIG-derived style suggestions > format defaults`. Give each format a typed/adapted view of the shared CIG so agents consume only the fields they need.
+- [~] **CIG provenance and history:** the canonical CIG, schema version, source snapshot, and evidence passages are persisted with project `state.json`. Generation timestamps and revision/history tracking remain future work; keep one writable copy.
+- [ ] **Storage operations:** back up MySQL and `backend/storage/projects/` together; remove per-project files when a project is deleted; define retention/cleanup for large generated media; and verify restore from backup.
+- [ ] **Credential protection:** move database connection configuration out of source code and encrypt YouTube/WordPress credentials at rest before deploying for real multi-user use. Review access controls for generated files served by the API.
+- [ ] **Scale-out path:** if the app is deployed with multiple workers or machines, move generated media from local disk to managed object storage and make project-state writes safe for concurrent access.

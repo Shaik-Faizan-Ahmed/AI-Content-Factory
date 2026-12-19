@@ -26,6 +26,8 @@ class ProjectState:
     progress: int = 0
     research: str = ""
     sources: list = field(default_factory=list)
+    evidence_chunks: list = field(default_factory=list)
+    research_warnings: list = field(default_factory=list)
     content_intent_graph: dict = field(default_factory=dict)
     script: str = ""
     scene_plan: list = field(default_factory=list)

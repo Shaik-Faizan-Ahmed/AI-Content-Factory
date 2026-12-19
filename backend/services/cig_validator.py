@@ -1,94 +1,133 @@
-ALLOWED_TONES = {
-    "educational", "documentary", "storytelling", "news",
-    "motivational", "conversational", "persuasive",
-}
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+from models.content_intent_graph import (
+    ContentIntentGraph,
+    ContentIntentGraphDraft,
+)
+
+
+def _normalize_quote(value: str) -> str:
+    return re.sub(r"\s+", " ", value or "").strip().casefold()
 
 
 class CIGValidator:
-    """
-    Field-level validation/repair for the Content Intent Graph.
-
-    ContentIntentGraphService already coerces top-level types (key_points /
-    structure / keywords default to [] if missing or wrong type), but never
-    checks what's *inside* those lists. If the LLM returns e.g. a list of
-    plain strings instead of {point, source_url, importance} dicts, every
-    downstream .get() call in ScriptAgent / BlogCompilerService would raise
-    AttributeError deep into a pipeline run, with no indication the root
-    cause was a malformed CIG.
-
-    This repairs what it safely can (drops malformed items, fills sane
-    defaults) and only raises when repair leaves the CIG unusable — no
-    key points AND no structure beats means there's nothing left to ground
-    either format's generation in.
-    """
+    """Validate model structure and attach traceable, mechanically checked evidence."""
 
     @staticmethod
-    def validate_and_repair(cig: dict) -> dict:
-        if not isinstance(cig, dict):
-            raise ValueError(f"CIG is not a dict: {type(cig)}")
+    def validate_and_build(
+        raw: dict,
+        sources: list[dict],
+        evidence_chunks: list[dict],
+        retrieval_warnings: Iterable[str] = (),
+    ) -> dict:
+        # Pydantic is the strict contract. Structural failures are raised to
+        # the caller, which gets one corrective model attempt.
+        draft = ContentIntentGraphDraft.model_validate(raw)
+        warnings = list(dict.fromkeys(str(item) for item in retrieval_warnings if item))
 
-        cig["key_points"] = CIGValidator._clean_key_points(cig.get("key_points", []))
-        cig["structure"]  = CIGValidator._clean_structure(cig.get("structure", []))
-        cig["keywords"]   = CIGValidator._clean_string_list(cig.get("keywords", []))
+        source_by_id = {
+            str(source.get("id")): source
+            for source in sources
+            if isinstance(source, dict) and source.get("id")
+        }
+        chunk_by_id = {
+            str(chunk.get("id")): chunk
+            for chunk in evidence_chunks
+            if isinstance(chunk, dict) and chunk.get("id")
+        }
 
-        if cig.get("tone") not in ALLOWED_TONES:
-            print(f"[CIGValidator] Unrecognised tone '{cig.get('tone')}' — defaulting to 'educational'.")
-            cig["tone"] = "educational"
+        checked_points: list[dict] = []
+        claim_count = 0
+        evidence_linked_count = 0
 
-        for field in ("topic", "summary", "hook", "audience"):
-            if not isinstance(cig.get(field), str):
-                cig[field] = "" if cig.get(field) is None else str(cig[field])
+        for point in draft.key_points:
+            point_data = point.model_dump()
+            requested_source_ids = set(point_data["source_ids"])
+            valid_source_ids: set[str] = set()
+            valid_evidence: list[dict] = []
+            quote_found = False
 
-        if not cig["key_points"] and not cig["structure"]:
-            raise ValueError(
-                "CIG has no usable key_points or structure after validation — "
-                "nothing left to ground script/blog generation in."
+            for evidence in point_data["evidence"]:
+                source_id = evidence["source_id"]
+                passage_id = evidence["passage_id"]
+                source = source_by_id.get(source_id)
+                chunk = chunk_by_id.get(passage_id)
+                if source is None or chunk is None or str(chunk.get("source_id")) != source_id:
+                    warnings.append(f"A key point references unavailable evidence ({passage_id}).")
+                    continue
+
+                valid_source_ids.add(source_id)
+                exact_quote_present = _normalize_quote(evidence["quote"]) in _normalize_quote(str(chunk.get("text", "")))
+                evidence_record = {
+                    **evidence,
+                    "quote_present": exact_quote_present,
+                }
+                valid_evidence.append(evidence_record)
+                quote_found = quote_found or exact_quote_present
+                if not exact_quote_present:
+                    warnings.append(f"A key point's quoted support was not found in passage {passage_id}.")
+
+            unknown_ids = requested_source_ids.difference(source_by_id)
+            if unknown_ids:
+                warnings.append("A key point references a source ID that was not retrieved.")
+            valid_source_ids.update(requested_source_ids.intersection(source_by_id))
+
+            # A model-provided "interpretation" label is descriptive only; it
+            # must not exempt a declarative key point from evidence checks.
+            # Interpretive framing belongs in the narrative plan. Key points
+            # are claims that downstream formats may repeat as facts.
+            claim_count += 1
+            if quote_found:
+                support_status = "quote_present_unverified"
+                evidence_linked_count += 1
+            else:
+                support_status = "unsupported"
+                warnings.append("A key point has no matching source quotation; it is retained with an evidence warning.")
+
+            point_data["source_ids"] = sorted(valid_source_ids)
+            point_data["evidence"] = valid_evidence
+            point_data["support_status"] = support_status
+            checked_points.append(point_data)
+
+        if not evidence_chunks:
+            warnings.append("No retrieved passages are available. Generated factual content may rely on model knowledge.")
+        elif any(chunk.get("evidence_level") == "snippet" for chunk in evidence_chunks):
+            warnings.append("Some evidence comes from search snippets rather than scraped page text.")
+
+        if claim_count:
+            warnings.append(
+                "Quoted text is checked for presence in the passage; this check does not prove that the passage entails the key point."
+            )
+        if evidence_chunks:
+            warnings.append(
+                "Evidence links are traceable, but automated semantic support checking for claims, summaries, and hooks is not enabled. Review factual wording before publication."
             )
 
-        return cig
+        if not claim_count or evidence_linked_count == 0:
+            grounding_status = "unavailable" if not evidence_chunks else "limited"
+        elif evidence_linked_count < claim_count or any(
+            chunk.get("evidence_level") == "snippet" for chunk in evidence_chunks
+        ):
+            grounding_status = "limited"
+        else:
+            grounding_status = "evidence_linked"
 
-    @staticmethod
-    def _clean_key_points(raw: list) -> list:
-        if not isinstance(raw, list):
-            return []
-        cleaned = []
-        for i, kp in enumerate(raw):
-            if isinstance(kp, str):
-                # LLM occasionally returns a flat list of strings instead of
-                # {point, source_url, importance} objects — recoverable.
-                kp = {"point": kp, "source_url": None, "importance": "medium"}
-            if not isinstance(kp, dict) or not str(kp.get("point", "")).strip():
-                print(f"[CIGValidator] Dropping malformed key_point at index {i}: {kp!r}")
-                continue
-            importance = kp.get("importance")
-            if importance not in ("high", "medium", "low"):
-                importance = "medium"
-            cleaned.append({
-                "point":       str(kp["point"]).strip(),
-                "source_url":  kp.get("source_url") if isinstance(kp.get("source_url"), str) else None,
-                "importance":  importance,
-            })
-        return cleaned
-
-    @staticmethod
-    def _clean_structure(raw: list) -> list:
-        if not isinstance(raw, list):
-            return []
-        cleaned = []
-        for i, beat in enumerate(raw):
-            if isinstance(beat, str):
-                beat = {"beat": beat, "description": ""}
-            if not isinstance(beat, dict) or not str(beat.get("beat", "")).strip():
-                print(f"[CIGValidator] Dropping malformed structure beat at index {i}: {beat!r}")
-                continue
-            cleaned.append({
-                "beat":        str(beat["beat"]).strip(),
-                "description": str(beat.get("description", "")).strip(),
-            })
-        return cleaned
-
-    @staticmethod
-    def _clean_string_list(raw: list) -> list:
-        if not isinstance(raw, list):
-            return []
-        return [str(item).strip() for item in raw if isinstance(item, (str, int, float)) and str(item).strip()]
+        canonical = ContentIntentGraph(
+            schema_version="1.0",
+            topic=draft.topic,
+            summary=draft.summary,
+            audience=draft.audience,
+            tone=draft.tone,
+            hook=draft.hook,
+            keywords=draft.keywords,
+            narrative=[item.model_dump() for item in draft.narrative],
+            key_points=checked_points,
+            sources=sources,
+            evidence_chunks=evidence_chunks,
+            grounding_status=grounding_status,
+            grounding_warnings=list(dict.fromkeys(warnings)),
+        )
+        return canonical.model_dump()
