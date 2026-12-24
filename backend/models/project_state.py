@@ -43,6 +43,7 @@ class ProjectState:
     # podcast_settings: {num_hosts, host_voices, duration, conversation_style, custom_script}
     podcast_settings: Optional[dict] = None
     blog_settings: Optional[dict] = None
+    social_posts_settings: Optional[dict] = None
     brand_profile: dict = field(default_factory=dict)
     include_brand_opening: bool = True
     include_brand_closing: bool = True

@@ -3,11 +3,11 @@ import { useParams, useNavigate } from "react-router-dom"
 import Navbar from "../components/Navbar"
 import {
     getProject, getProjectTracks, getTrackState,
-    republishProject, republishTrack, downloadPodcast,
+    republishProject, republishTrack, downloadPodcast, downloadSocialPostsAssets, regenerateTrackStage,
 } from "../services/projectService"
 
-const FORMAT_LABEL = { video: "Video", blog: "Blog", podcast: "Podcast", social: "Social", presentation: "Presentation" }
-const FORMAT_ICON  = { video: "▶", blog: "✍", podcast: "🎙", social: "◈", presentation: "▣" }
+const FORMAT_LABEL = { video: "Video", blog: "Blog", podcast: "Podcast", social: "Shorts & Reels", social_posts: "Social Posts", presentation: "Presentation" }
+const FORMAT_ICON  = { video: "▶", blog: "✍", podcast: "🎙", social: "◈", social_posts: "✦", presentation: "▣" }
 
 // One badge color per podcast host. Script turns carry host numbers 1-3
 // (older scripts used "A"/"B", which still maps to the same slots).
@@ -42,6 +42,7 @@ export default function ProjectDetailsPage() {
     const [republishing, setRepublishing]     = useState(false)
     const [republishResult, setRepublishResult] = useState(null)
     const [showRepublishChoice, setShowRepublishChoice] = useState(false)
+    const [visualGenerating, setVisualGenerating] = useState(false)
 
     useEffect(() => {
         (async () => {
@@ -58,7 +59,7 @@ export default function ProjectDetailsPage() {
                 if (doneTracks.length > 0) setActiveFormat(doneTracks[0].format)
 
                 const states = {}
-                await Promise.all(doneTracks.map(async t => {
+                await Promise.all(trks.map(async t => {
                     try { states[t.format] = await getTrackState(id, t.format) }
                     catch (e) { console.error(e) }
                 }))
@@ -114,6 +115,24 @@ export default function ProjectDetailsPage() {
         catch (e) { console.error("Podcast download failed", e) }
     }
 
+    const handleGenerateSocialVisuals = async () => {
+        setVisualGenerating(true)
+        try {
+            await regenerateTrackStage(id, "social_posts", "social_posts_visuals")
+            for (let attempt = 0; attempt < 180; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 2000))
+                const state = await getTrackState(id, "social_posts")
+                setTrackStates(current => ({ ...current, social_posts: state }))
+                if (state.status === "completed" && (state.posts || []).every(post => post.image_url || !(post.slides || []).length || post.slides.every(slide => slide.image_url))) return
+                if (state.status === "stage_failed" || state.status === "failed") throw new Error(state.last_error?.message || "Visual generation failed.")
+            }
+        } catch (e) {
+            console.error("Social post visual generation failed", e)
+        } finally {
+            setVisualGenerating(false)
+        }
+    }
+
     const handleDownloadAll = async () => {
         const urls = []
         if (trackStates.video?.video_url) urls.push(trackStates.video.video_url)
@@ -133,6 +152,10 @@ export default function ProjectDetailsPage() {
         if (trackStates.podcast) {
             try { await downloadPodcast(id) }
             catch (e) { console.error("Podcast download failed", e) }
+        }
+        if (trackStates.social_posts) {
+            try { await downloadSocialPostsAssets(id) }
+            catch (e) { console.error("Social post assets download failed", e) }
         }
     }
 
@@ -387,6 +410,8 @@ export default function ProjectDetailsPage() {
                                 format={activeFormat}
                                 state={trackStates[activeFormat]}
                                 onPodcastDownload={handlePodcastDownload}
+                                onGenerateSocialVisuals={handleGenerateSocialVisuals}
+                                visualGenerating={visualGenerating}
                             />
 
                             {/* Analytics */}
@@ -623,7 +648,7 @@ function BlogActions({ state }) {
     )
 }
 
-function FormatOutput({ format, state, onPodcastDownload }) {
+function FormatOutput({ format, state, onPodcastDownload, onGenerateSocialVisuals, visualGenerating }) {
     if (!state) return (
         <div style={{ color: "#ccc", fontSize: "13px" }}>No output available.</div>
     )
@@ -817,6 +842,24 @@ function FormatOutput({ format, state, onPodcastDownload }) {
                 </div>
             </div>
         )
+    }
+
+    if (format === "social_posts") {
+        const posts = state.posts || []
+        const visualsPending = (state.settings?.visual_mode || "generate") !== "text_only" && posts.some(post => (post.slides?.length && post.slides.some(slide => !slide.image_url)) || (["single", "post"].includes(post.format) && !post.image_url))
+        return <div style={{ display: "grid", gap: 14 }}>
+            {posts.map((post, index) => <article key={index} style={{ background: "#fff", border: "1px solid #ececec", borderRadius: 12, padding: 18 }}>
+                <div style={{ color: "#888", fontSize: 11, fontWeight: 700, textTransform: "uppercase", marginBottom: 8 }}>{post.platform} · {post.format}</div>
+                {post.title && <h3 style={{ margin: "0 0 8px" }}>{post.title}</h3>}
+                {post.caption && <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.65, color: "#444" }}>{post.caption}</p>}
+                {post.image_url && <img src={post.image_url} alt={`${post.platform} social post graphic`} style={{ display: "block", width: "min(100%, 480px)", aspectRatio: "4/5", objectFit: "cover", borderRadius: 10, margin: "14px auto" }} />}
+                {post.slides?.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10, marginTop: 12 }}>{post.slides.map((slide, i) => slide.image_url ? <img key={i} src={slide.image_url} alt={`${post.platform} carousel slide ${i + 1}`} style={{ width: "100%", aspectRatio: "4/5", objectFit: "cover", borderRadius: 9, border: "1px solid #ececec" }} /> : <div key={i} style={{ padding: 12, background: "#f7f7f7", borderRadius: 8 }}><small style={{ color: "#999" }}>SLIDE {i + 1}</small><div style={{ fontWeight: 700 }}>{slide.heading}</div><div style={{ color: "#555", marginTop: 4 }}>{slide.body}</div></div>)}</div>}
+                {post.thread_posts?.map((item, i) => <p key={i} style={{ margin: "8px 0", color: "#444" }}>{i + 1}. {item}</p>)}
+                {post.hashtags?.length > 0 && <div style={{ color: "#5879a8", marginTop: 10 }}>{post.hashtags.map(tag => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</div>}
+            </article>)}
+            {visualsPending && <button disabled={visualGenerating} onClick={onGenerateSocialVisuals} style={{ justifySelf: "start", border: 0, borderRadius: 8, background: "#1a1a1a", color: "#fff", padding: "11px 16px", cursor: visualGenerating ? "wait" : "pointer", fontWeight: 700 }}>{visualGenerating ? "Designing visual cards…" : "Generate visual cards"}</button>}
+            {posts.length === 0 && <div style={{ color: "#888" }}>Social post drafts are being prepared. Open the workspace to follow generation.</div>}
+        </div>
     }
 
     return <div style={{ color: "#ccc", fontSize: "13px" }}>Unsupported format.</div>

@@ -9,8 +9,7 @@ const FORMATS = [
     { key: "video",    label: "Video",    sub: "YouTube, TikTok, Reels",         icon: "▶", available: true  },
     { key: "blog",     label: "Blog",     sub: "Articles, Medium, WordPress",    icon: "✍", available: true  },
     { key: "podcast",  label: "Podcast",  sub: "Spotify, RSS, MP3 download",     icon: "🎙", available: true  },
-    { key: "social",   label: "Social",   sub: "YouTube Shorts, Reels",          icon: "◈", available: true  },
-    { key: "presentation", label: "Presentation", sub: "Slides",               icon: "▣", available: false },
+    { key: "social",   label: "Shorts & Reels", sub: "YouTube Shorts, Reels",      icon: "◈", available: true  },
 ]
 
 const SCRIPT_TYPES = [
@@ -189,6 +188,8 @@ export default function GenerateProjectPage() {
                     } else if (fmt === "blog") {
                         const bs = config.blogSettings
                         await addFormatToProject(targetProjectId, "blog", { defer_publishing: deferPublishing, blog_settings: toBlogSettingsPayload(bs), brand_profile: brandProfile })
+                    } else if (fmt === "social_posts") {
+                        await addFormatToProject(targetProjectId, "social_posts", { social_posts_settings: toSocialPostsPayload(config.socialPostsSettings), brand_profile: brandProfile })
                     } else {
                         await addFormatToProject(targetProjectId, fmt, { defer_publishing: deferPublishing, brand_profile: brandProfile })
                     }
@@ -226,6 +227,7 @@ export default function GenerateProjectPage() {
                         include_brand_closing: ps.includeBrandClosing,
                     } : null,
                     blog_settings: selectedFormats.includes("blog") ? toBlogSettingsPayload(bs) : null,
+                    social_posts_settings: selectedFormats.includes("social_posts") ? toSocialPostsPayload(config.socialPostsSettings) : null,
                 }
                 const result = await createProject(payload)
                 navigate(`/projects/${result.project_id}/workspace`)
@@ -302,6 +304,7 @@ export default function GenerateProjectPage() {
                                     const disabled = !f.available || alreadyExists
                                     const isVideoConfigured = f.key === "video" && config.videoSettings.configured
                                     const isBlogConfigured = f.key === "blog" && config.blogSettings.configured
+                                    const isSocialPostsConfigured = f.key === "social_posts" && config.socialPostsSettings.configured
                                     return (
                                         <div
                                             key={f.key}
@@ -393,6 +396,9 @@ export default function GenerateProjectPage() {
                                             }}
                                             >{isBlogConfigured ? "Configured ✓" : "Configure"}</button>
                                             )}
+                                            {f.available && selected && f.key === "social_posts" && (
+                                                <button onClick={e => { e.stopPropagation(); navigate("/generate/social-posts") }} style={{ padding: "4px 10px", fontSize: "11px", fontWeight: "600", color: isSocialPostsConfigured ? "#16a34a" : "#1a1a1a", background: isSocialPostsConfigured ? "rgba(22,163,74,0.08)" : "#f3f3f3", border: isSocialPostsConfigured ? "1px solid rgba(22,163,74,0.35)" : "1px solid #e5e5e5", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap" }}>{isSocialPostsConfigured ? "Configured ✓" : "Configure"}</button>
+                                            )}
                                         </div>
                                     )
                                 })}
@@ -433,7 +439,8 @@ export default function GenerateProjectPage() {
                                 (addFormatMode && selectedFormats.length === 0) ||
                                 (addFormatMode && selectedFormats.includes("video") && !config.videoSettings.configured) ||
                                 (addFormatMode && selectedFormats.includes("podcast") && !config.podcastSettings.configured) ||
-                                (addFormatMode && selectedFormats.includes("blog") && !config.blogSettings.configured)
+                                (addFormatMode && selectedFormats.includes("blog") && !config.blogSettings.configured) ||
+                                (addFormatMode && selectedFormats.includes("social_posts") && !config.socialPostsSettings.configured)
                             }
                             style={{
                                 width: "100%",
@@ -463,6 +470,9 @@ export default function GenerateProjectPage() {
                             <p style={{ fontSize: "11px", color: "#c0392b", margin: "8px 0 0 0" }}>
                                 Click "Configure" on Blog above before adding it.
                             </p>
+                        )}
+                        {addFormatMode && selectedFormats.includes("social_posts") && !config.socialPostsSettings.configured && (
+                            <p style={{ fontSize: "11px", color: "#c0392b", margin: "8px 0 0 0" }}>Click "Configure" on Social Posts above before adding it.</p>
                         )}
                     </div>
                 </div>
@@ -543,5 +553,21 @@ function toBlogSettingsPayload(settings) {
         image_mode: settings.imageMode,
         image_data: settings.imageData,
         image_search_queries: settings.imageQueries,
+    }
+}
+
+function toSocialPostsPayload(settings = {}) {
+    return {
+        platforms: settings.platforms || ["linkedin"],
+        post_type: settings.postType || "single",
+        post_count: Number(settings.postCount || 1),
+        length: settings.length || "standard",
+        approach: settings.approach || "explain",
+        cta: settings.cta || "none",
+        hashtag_mode: settings.hashtagMode || "suggest",
+        custom_hashtags: (settings.customHashtags || "").split(/[\s,]+/).map(x => x.trim()).filter(Boolean),
+        visual_mode: settings.visualMode || "generate",
+        visual_style: settings.visualStyle || "editorial",
+        custom_instructions: settings.customInstructions || "",
     }
 }

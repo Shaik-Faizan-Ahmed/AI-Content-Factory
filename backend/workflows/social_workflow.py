@@ -11,6 +11,7 @@ from agents.publish_agent import PublishAgent
 from services.format_track_service import FormatTrackService
 from services.social_full_state_service import SocialFullStateService
 from services.continue_flag_service import ContinueFlagService
+from services.stage_audit_service import StageAuditService
 
 
 class SocialWorkflow:
@@ -108,21 +109,22 @@ class SocialWorkflow:
             ContinueFlagService.wait_for_continue(state.parent_project_id, stage)
 
     def _run_stage(self, state: SocialTrackState, stage_name: str, agent) -> SocialTrackState:
+        audit = StageAuditService.start(state.parent_project_id, "social", stage_name)
         self._mark_stage_start(state, stage_name)
         try:
             state = agent.run(state)
             state.last_error = None
+            StageAuditService.finish(audit, "succeeded")
             return state
         except Exception as e:
+            StageAuditService.finish(audit, "failed", str(e))
             error_message = str(e)
             print(f"[SocialWorkflow] Stage '{stage_name}' failed: {error_message}")
 
             state.last_error = {"stage": stage_name, "message": error_message}
             FormatTrackService.mark_stage_failed(state.parent_project_id, "social", stage_name, error_message)
             SocialFullStateService.save(state)
-
             ContinueFlagService.wait_for_continue(state.parent_project_id, stage_name)
-
             reloaded = SocialFullStateService.load_as_state(state.parent_project_id)
             if reloaded is not None:
                 state = reloaded
@@ -153,7 +155,14 @@ class SocialWorkflow:
                     # Subtitle generation has no review pause of its own —
                     # mirrors ContentWorkflow, which runs SubtitleAgent
                     # directly between voice_generation and video_review.
-                    state = self.subtitle_agent.run(state)
+                    self._mark_stage_start(state, "social_video_assembly")
+                    audit = StageAuditService.start(state.parent_project_id, "social", "social_subtitle_generation")
+                    try:
+                        state = self.subtitle_agent.run(state)
+                        StageAuditService.finish(audit, "succeeded")
+                    except Exception as exc:
+                        StageAuditService.finish(audit, "failed", str(exc))
+                        raise
                     SocialFullStateService.save(state)
                     state = self._run_stage(state, stage_name, self.agent_map[stage_name])
                     self._pause_if_review(state, stage_name)
@@ -204,7 +213,14 @@ class SocialWorkflow:
             SocialFullStateService.save(state)
             self._pause_if_review(state, "social_voice_generation")
 
-            state = self.subtitle_agent.run(state)
+            self._mark_stage_start(state, "social_video_assembly")
+            audit = StageAuditService.start(state.parent_project_id, "social", "social_subtitle_generation")
+            try:
+                state = self.subtitle_agent.run(state)
+                StageAuditService.finish(audit, "succeeded")
+            except Exception as exc:
+                StageAuditService.finish(audit, "failed", str(exc))
+                raise
             SocialFullStateService.save(state)
 
             state = self._run_stage(state, "social_video_assembly", self.video_agent)

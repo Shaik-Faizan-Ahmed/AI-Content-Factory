@@ -4,6 +4,7 @@ from services.ai_service import AIService
 from services.project_status_service import ProjectStatusService
 from services.brand_profile_service import BrandProfileService
 from services.cig_accessors import key_point_evidence_label, key_point_text, narrative_sections
+from services.script_cleaner import ScriptCleaner
 
 
 class ScriptAgent:
@@ -113,7 +114,8 @@ Requirements:
 {brand_instructions}
 
 IMPORTANT:
-- Return ONLY narration text.
+- Return ONLY the script in the requested [SCENE_X] format. Do not add an introduction to your answer such as "Here is the script", "This is a 30-second video", or any other production note.
+- Every spoken word must be natural narration addressed to the audience. Never speak instructions, labels, duration targets, format names, or explanations of what you are generating.
 - Do NOT describe visuals, camera shots, or music.
 - Do NOT write NARRATOR or character names.
         - For factual claims about the topic, use only facts present in the Key Points above. Do not fabricate.
@@ -130,6 +132,6 @@ Narration text here.
 Continue until all scenes are completed.
 """
 
-        state.script = ai.generate(prompt)
+        state.script = ScriptCleaner.remove_generation_preamble(ai.generate(prompt))
 
         return state

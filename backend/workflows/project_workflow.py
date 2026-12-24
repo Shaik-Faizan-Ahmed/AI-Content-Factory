@@ -3,12 +3,14 @@ from models.project_state import ProjectState
 from models.blog_track_state import BlogTrackState
 from models.social_track_state import SocialTrackState
 from models.podcast_track_state import PodcastTrackState
+from models.social_posts_track_state import SocialPostsTrackState
 from agents.research_agent import ResearchAgent
 from agents.cig_agent import CIGAgent
 from services.project_status_service import ProjectStatusService
 from services.project_full_state_service import ProjectFullStateService
 from services.format_track_service import FormatTrackService
 from services.continue_flag_service import ContinueFlagService
+from services.stage_audit_service import StageAuditService
 
 
 class ProjectWorkflow:
@@ -37,11 +39,14 @@ class ProjectWorkflow:
             ContinueFlagService.wait_for_continue(state.project_id, stage)
 
     def _run_shared_stage(self, state: ProjectState, stage_name: str, agent) -> ProjectState:
+        audit = StageAuditService.start(state.project_id, "shared", stage_name)
         try:
             state = agent.run(state)
             state.last_error = None
+            StageAuditService.finish(audit, "succeeded")
             return state
         except Exception as e:
+            StageAuditService.finish(audit, "failed", str(e))
             error_message = str(e)
             print(f"[ProjectWorkflow] Shared stage '{stage_name}' failed: {error_message}")
 
@@ -165,13 +170,22 @@ class ProjectWorkflow:
             **settings,
         )
 
+    @staticmethod
+    def build_social_posts_track_state(state: ProjectState) -> SocialPostsTrackState:
+        return SocialPostsTrackState(
+            project_id=state.project_id, topic=state.topic, language=state.language,
+            ai_model=state.ai_model, user_id=state.user_id, research=state.research,
+            sources=state.sources, content_intent_graph=state.content_intent_graph,
+            brand_profile=state.brand_profile or {}, settings=state.social_posts_settings or {},
+        )
+
     def run(self, state: ProjectState, formats: list):
         """
         Runs the shared stage, then dispatches one Celery task per format.
         Imports the task module locally to avoid a circular import between
         workflows/ and tasks/ (tasks/pipeline_tasks.py imports this module).
         """
-        from tasks.pipeline_tasks import run_video_track_task, run_blog_track_task, run_social_track_task, run_podcast_track_task
+        from tasks.pipeline_tasks import run_video_track_task, run_blog_track_task, run_social_track_task, run_podcast_track_task, run_social_posts_track_task
 
         # Create all track rows immediately so the frontend workspace page
         # exits the "Setting up your project" screen as soon as the project
@@ -207,5 +221,9 @@ class ProjectWorkflow:
         if "podcast" in formats:
             podcast_state = ProjectWorkflow.build_podcast_track_state(state)
             run_podcast_track_task.delay(asdict(podcast_state))
+
+        if "social_posts" in formats:
+            social_posts_state = ProjectWorkflow.build_social_posts_track_state(state)
+            run_social_posts_track_task.delay(asdict(social_posts_state))
 
         return state

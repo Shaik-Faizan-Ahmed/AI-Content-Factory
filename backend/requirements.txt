@@ -8,6 +8,7 @@ pydantic
 sentence-transformers==5.5.1
 python-dotenv
 requests
+Pillow
 markdown
 celery
 redis

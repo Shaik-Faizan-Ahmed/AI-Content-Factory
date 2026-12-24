@@ -73,10 +73,11 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 - [x] Video (full pipeline — Research → CIG → Script → Scenes → Images → Voice → Subtitles → Video → Thumbnails → SEO → Publish)
 - [x] Blog Post — full pipeline: `blog_content` → `blog_seo` (slug, focus keyword, OG tags, schema markup — deterministic, no extra AI call) → `blog_images` (cover image via same SerpAPI/AI fallback chain as video) → `blog_publishing` (WordPress: media upload, tag resolution, post creation). Independent `blog_state.json` per project, review-mode `awaiting_publish` checkpoint mirrors video's.
 - [x] Social Media Shorts/Reels — vertical (9:16), centered/bold burned-in captions, YouTube-published with #Shorts tag. Reuses the Video pipeline's own agents (Script/ScenePlanner/Image/Voice/Subtitle/Video/Thumbnail/SEO/Publish) unmodified via a drop-in `SocialTrackState`, forced to duration=30 + aspect_ratio="9:16" + caption_style="centered". Not yet live-tested end-to-end against a real YouTube upload.
+- [~] Social Posts — separate track from Shorts/Reels; reuses shared research and CIG, supports platform selection, single posts/captions/carousel copy/threads, configurable approach/length/CTA/hashtags, generated or designed image cards for carousels and single posts, editable saved drafts, copy, Markdown export, and ZIP asset download. Direct platform publishing is not implemented yet.
 - [ ] Newsletter
 - [x] Podcast (audio-only, configurable solo/duo/panel dialogue) — `/generate/podcast` settings page supports host count, per-host voice selection/preview, duration, conversation style, and auto/custom script. `PodcastScriptService` uses schema-constrained generation with parser fallbacks; per-host Piper synthesis and FFmpeg stitching produce the MP3. Podcast SEO/thumbnail stages track status independently from the parent project. Spotify publishing remains scaffolded, not active. Live podcast generation and FFmpeg stitching have succeeded; see Known Issues for the fixes and remaining download verification.
   - **Still parked:** show name/episode numbering, intro/outro styles, and background music bed (requires additional FFmpeg audio mixing in `PodcastAudioService`).
-- [ ] Presentation / Slide Deck
+- [x] Presentation / Slide Deck — removed from the active format picker; not part of the current product scope.
 - [ ] Infographic
 - [ ] Email Campaign
 - [ ] Landing Page
@@ -230,7 +231,7 @@ This is a difference in kind, not degree, from better prompting: prompting makes
 | 2 | Celery + Redis + SSE | ✅ Complete |
 | 3 | RAG (web retrieval + citations) | ✅ Complete (accuracy fix landed, not yet live-verified — see Known Issues) |
 | 4 | Content Intent Graph + Blog compiler + Multi-format architecture | ✅ Complete |
-| 5 | Remaining formats (Social, Newsletter, Podcast, Presentation) + multi-language | ✅ Social + Podcast done; Newsletter/Presentation + multi-language not started |
+| 5 | Remaining formats (Social Posts, Newsletter) + multi-language | ✅ Social Posts + Podcast done; Newsletter + multi-language not started. Direct Social Posts publishing is still future work. |
 | 6 | Brand Profile, persona targeting, remaining publishers (Instagram, LinkedIn, etc.) | 🟡 Brand Profile and audience guidance implemented; additional publishers remain |
 | 7 | Analytics, feedback loop, content calendar | ⬜ Not started |
 | 8 | Settings polish, audit/explainability, REST API docs, academic writeup | ⬜ Not started |

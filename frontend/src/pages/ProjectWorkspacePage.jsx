@@ -4,7 +4,7 @@ import Navbar from "../components/Navbar"
 import {
     getProject, getProjectTracks, getTrackState,
     continueTrack, continueProject, regenerateTrackStage, regenerateStage,
-    subscribeToTrackEvents, downloadPodcast,
+    subscribeToTrackEvents, downloadPodcast, saveSocialPosts, downloadSocialPostsAssets,
 } from "../services/projectService"
 
 const VIDEO_STAGES = [
@@ -36,6 +36,13 @@ const SOCIAL_STAGES = [
     { key: "social_voice_generation",      label: "Voice"           },
     { key: "social_video_assembly",        label: "Video assembly"  },
     { key: "social_seo_generation",        label: "SEO"             },
+]
+
+const SOCIAL_POSTS_STAGES = [
+    { key: "research", label: "Research" },
+    { key: "content_intent_graph", label: "Content plan" },
+    { key: "social_posts_content", label: "Writing social drafts" },
+    { key: "social_posts_visuals", label: "Designing post visuals" },
 ]
 
 const PODCAST_STAGES = [
@@ -206,6 +213,7 @@ export default function ProjectWorkspacePage() {
     }
 
     const handleRegenerate = async (format, stage) => {
+        if (!stage) return
         setRegenerating(true)
         try {
             // /tracks/{format}/regenerate only implements "blog" on the
@@ -218,6 +226,27 @@ export default function ProjectWorkspacePage() {
             await loadTracks()
         } catch (e) {
             console.error(e)
+        } finally {
+            setRegenerating(false)
+        }
+    }
+
+    const handleGenerateSocialVisuals = async () => {
+        setRegenerating(true)
+        try {
+            await regenerateTrackStage(id, "social_posts", "social_posts_visuals")
+            for (let attempt = 0; attempt < 180; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 2000))
+                const next = await getTrackState(id, "social_posts")
+                setTrackState(next)
+                await loadTracks()
+                if (next.status === "completed") return
+                if (next.status === "stage_failed" || next.status === "failed") throw new Error(next.last_error?.message || "Visual generation failed.")
+            }
+            throw new Error("Visual generation is still running. Refresh the project in a moment.")
+        } catch (error) {
+            console.error("Social post visual generation failed", error)
+            setTrackState(current => ({ ...current, last_error: { message: error?.response?.data?.detail || error.message || "Could not generate the visual cards." } }))
         } finally {
             setRegenerating(false)
         }
@@ -272,6 +301,7 @@ export default function ProjectWorkspacePage() {
     const activeTrack = tracks.find(t => t.format === activeFormat)
     const stages = activeFormat === "blog" ? BLOG_STAGES
         : activeFormat === "social" ? SOCIAL_STAGES
+        : activeFormat === "social_posts" ? SOCIAL_POSTS_STAGES
         : activeFormat === "podcast" ? PODCAST_STAGES
         : VIDEO_STAGES
     return (
@@ -325,7 +355,7 @@ export default function ProjectWorkspacePage() {
                                             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                                                 {active && <span style={{ color: stageFailed ? "#ef4444" : "#3b82f6", fontSize: "10px" }}>▶</span>}
                                                 <span style={{ fontSize: "13.5px", fontWeight: "600", color: active ? "#1a1a1a" : "#777" }}>
-                                                    {track.format.charAt(0).toUpperCase() + track.format.slice(1)}
+                                                    {track.format === "social_posts" ? "Social Posts" : track.format === "social" ? "Shorts & Reels" : track.format.charAt(0).toUpperCase() + track.format.slice(1)}
                                                 </span>
                                             </div>
                                             {done && (
@@ -479,7 +509,7 @@ export default function ProjectWorkspacePage() {
                     {moment === 1 && activeTrack && (
                         <div>
                             <div style={{ fontSize: "10px", fontWeight: "700", letterSpacing: "0.1em", textTransform: "uppercase", color: "#999", marginBottom: "20px" }}>
-                                {activeFormat?.toUpperCase()} TRACK · {activeTrack.current_step?.replace(/_/g, " ").toUpperCase() ?? "QUEUED"}
+                                {(activeFormat === "social_posts" ? "SOCIAL POSTS" : activeFormat === "social" ? "SHORTS & REELS" : activeFormat?.toUpperCase())} TRACK · {activeTrack.current_step?.replace(/_/g, " ").toUpperCase() ?? "QUEUED"}
                             </div>
 
                             {activeTrack.status === "stage_failed" && (
@@ -535,7 +565,7 @@ export default function ProjectWorkspacePage() {
                             {/* Stage output preview */}
                             {trackState && (
                                 <div style={{ marginTop: "28px" }}>
-                                    <TrackOutput state={trackState} format={activeFormat} />
+                                    <TrackOutput state={trackState} format={activeFormat} projectId={id} visualGenerating={regenerating} onGenerateSocialVisuals={handleGenerateSocialVisuals} onSocialPostsSave={async posts => { await saveSocialPosts(id, posts); setTrackState(current => ({ ...current, posts })) }} />
                                 </div>
                             )}
                         </div>
@@ -565,7 +595,7 @@ export default function ProjectWorkspacePage() {
                                     </button>
                                 ))}
                             </div>
-                            {trackState && <TrackOutput state={trackState} format={activeFormat} />}
+                            {trackState && <TrackOutput state={trackState} format={activeFormat} projectId={id} visualGenerating={regenerating} onGenerateSocialVisuals={handleGenerateSocialVisuals} onSocialPostsSave={async posts => { await saveSocialPosts(id, posts); setTrackState(current => ({ ...current, posts })) }} />}
                             {publishResult && (
                                 <div style={{ marginTop: "16px", padding: "14px 16px", borderRadius: "10px", background: publishResult.success ? "rgba(34,197,94,0.08)" : "rgba(239,68,68,0.08)", border: `1px solid ${publishResult.success ? "rgba(34,197,94,0.3)" : "rgba(239,68,68,0.3)"}` }}>
                                     <span style={{ fontSize: "13px", fontWeight: "600", color: publishResult.success ? "#16a34a" : "#c0392b" }}>
@@ -609,8 +639,56 @@ export default function ProjectWorkspacePage() {
     )
 }
 
-function TrackOutput({ state, format }) {
+function TrackOutput({ state, format, projectId, visualGenerating, onSocialPostsSave, onGenerateSocialVisuals }) {
+    const [editing, setEditing] = useState(null)
+    const [draftPosts, setDraftPosts] = useState([])
+    const [saveError, setSaveError] = useState("")
+    useEffect(() => { setDraftPosts(Array.isArray(state?.posts) ? state.posts : []); setEditing(null) }, [state?.posts])
     if (!state) return null
+
+    if (format === "social_posts") {
+        const posts = Array.isArray(state.posts) ? state.posts : []
+        const sourceById = Object.fromEntries((state.sources || []).filter(s => s && (s.id || s.source_id)).map(s => [s.id || s.source_id, s]))
+        const visualMode = state.settings?.visual_mode || "generate"
+        const visualsPending = visualMode !== "text_only" && posts.some(post => (post.slides?.length && post.slides.some(slide => !slide.image_url)) || (["single", "post"].includes(post.format) && !post.image_url))
+        if (posts.length) return <div style={{ display: "grid", gap: 16 }}>
+            <div style={{ color: "#777", fontSize: 12 }}>Drafts generated from this project’s research and shared content plan. Review and edit before posting.</div>
+            {draftPosts.map((post, index) => {
+                const copy = [post.title, post.caption, ...(post.thread_posts || []), ...(post.slides || []).flatMap(s => [s.heading, s.body]), ...(post.hashtags || []).join(" ")].filter(Boolean).join("\n\n")
+                return <article key={index} style={{ border: "1px solid #e8e8e8", borderRadius: 12, padding: 18, background: "#fff" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", marginBottom: 12 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "#888", textTransform: "uppercase", letterSpacing: ".08em" }}>{post.platform} · {post.format}</div>
+                        <div style={{ display: "flex", gap: 8 }}>
+                            <button onClick={() => navigator.clipboard?.writeText(copy)} style={{ border: "1px solid #ddd", borderRadius: 7, background: "#fff", padding: "7px 11px", cursor: "pointer", fontWeight: 600 }}>Copy draft</button>
+                            <button onClick={() => { setEditing(editing === index ? null : index); setSaveError("") }} style={{ border: "1px solid #ddd", borderRadius: 7, background: "#fff", padding: "7px 11px", cursor: "pointer", fontWeight: 600 }}>{editing === index ? "Close editor" : "Edit"}</button>
+                        </div>
+                    </div>
+                    {editing === index && <div style={{ display: "grid", gap: 9, marginBottom: 14 }}>
+                        <label style={{ display: "grid", gap: 4, fontSize: 11, color: "#888" }}>Caption<textarea value={post.caption || ""} onChange={e => setDraftPosts(current => current.map((item, i) => i === index ? { ...item, caption: e.target.value } : item))} rows={4} style={{ padding: 10, border: "1px solid #ddd", borderRadius: 7, font: "inherit", resize: "vertical" }} /></label>
+                        {(post.slides || []).map((slide, slideIndex) => <div key={slideIndex} style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 8 }}><input aria-label={`Slide ${slideIndex + 1} heading`} value={slide.heading} onChange={e => setDraftPosts(current => current.map((item, i) => i === index ? { ...item, slides: item.slides.map((s, j) => j === slideIndex ? { ...s, heading: e.target.value } : s) } : item))} style={{ padding: 9, border: "1px solid #ddd", borderRadius: 7 }} /><textarea aria-label={`Slide ${slideIndex + 1} body`} value={slide.body} onChange={e => setDraftPosts(current => current.map((item, i) => i === index ? { ...item, slides: item.slides.map((s, j) => j === slideIndex ? { ...s, body: e.target.value } : s) } : item))} rows={2} style={{ padding: 9, border: "1px solid #ddd", borderRadius: 7, font: "inherit" }} /></div>)}
+                        {(post.thread_posts || []).map((line, lineIndex) => <textarea key={lineIndex} aria-label={`Thread post ${lineIndex + 1}`} value={line} onChange={e => setDraftPosts(current => current.map((item, i) => i === index ? { ...item, thread_posts: item.thread_posts.map((x, j) => j === lineIndex ? e.target.value : x) } : item))} rows={2} style={{ padding: 9, border: "1px solid #ddd", borderRadius: 7, font: "inherit" }} />)}
+                        <div style={{ display: "flex", gap: 8 }}><button onClick={async () => { try { await onSocialPostsSave?.(draftPosts); setEditing(null); setSaveError("") } catch (e) { setSaveError(e?.response?.data?.detail || "Could not save this draft.") } }} style={{ padding: "8px 12px", border: 0, borderRadius: 7, background: "#1a1a1a", color: "#fff", cursor: "pointer", fontWeight: 600 }}>Save edits</button><button onClick={() => { setDraftPosts(posts); setEditing(null) }} style={{ padding: "8px 12px", border: "1px solid #ddd", borderRadius: 7, background: "#fff", cursor: "pointer" }}>Cancel</button></div>
+                        {saveError && <span style={{ fontSize: 12, color: "#b42318" }}>{saveError}</span>}
+                    </div>}
+                    {post.title && <h3 style={{ margin: "0 0 8px", fontSize: 17 }}>{post.title}</h3>}
+                    {post.caption && <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, color: "#444", margin: "0 0 12px" }}>{post.caption}</p>}
+                    {post.image_url && <img src={post.image_url} alt={`${post.platform} social post graphic`} style={{ display: "block", width: "min(100%, 420px)", aspectRatio: "4/5", objectFit: "cover", borderRadius: 10, margin: "14px auto", background: "#edf0f3" }} />}
+                    {post.slides?.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10, margin: "14px 0" }}>{post.slides.map((slide, i) => <div key={i} style={{ overflow: "hidden", borderRadius: 10, border: "1px solid #e5e5e5", background: "#f7f7f7" }}>{slide.image_url ? <img src={slide.image_url} alt={`${post.platform} carousel slide ${i + 1}`} style={{ display: "block", width: "100%", aspectRatio: "4/5", objectFit: "cover" }} /> : <div style={{ padding: 12 }}><div style={{ fontSize: 10, color: "#999", fontWeight: 700, marginBottom: 5 }}>SLIDE {i + 1}</div><strong>{slide.heading}</strong><div style={{ marginTop: 5, color: "#555", lineHeight: 1.55 }}>{slide.body}</div></div>}</div>)}</div>}
+                    {post.thread_posts?.length > 0 && <ol style={{ paddingLeft: 20, color: "#444", lineHeight: 1.65 }}>{post.thread_posts.map((item, i) => <li key={i} style={{ padding: "4px 0" }}>{item}</li>)}</ol>}
+                    {post.hashtags?.length > 0 && <div style={{ color: "#5879a8", marginTop: 10 }}>{post.hashtags.map(tag => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</div>}
+                    {post.source_refs?.length > 0 && <div style={{ marginTop: 12, color: "#999", fontSize: 11 }}>Research references: {post.source_refs.map((ref, refIndex) => { const source = sourceById[ref]; return <span key={ref}>{refIndex > 0 ? ", " : ""}{source?.url ? <a href={source.url} target="_blank" rel="noreferrer" style={{ color: "#5879a8" }}>{source.title || ref}</a> : ref}</span> })}</div>}
+                </article>
+            })}
+            <button onClick={() => {
+                const blob = new Blob([draftPosts.map((post, i) => `# Draft ${i + 1}: ${post.platform}\n\n${[post.title, post.caption, ...(post.thread_posts || []), ...(post.slides || []).flatMap(s => [`## ${s.heading}`, s.body]), ...(post.hashtags || []).join(" ")].filter(Boolean).join("\n\n")}`).join("\n\n---\n\n")], { type: "text/markdown;charset=utf-8" })
+                const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "social-post-drafts.md"; a.click(); URL.revokeObjectURL(url)
+            }} style={{ justifySelf: "start", border: "1px solid #ddd", borderRadius: 8, background: "#f7f7f7", padding: "10px 14px", cursor: "pointer", fontWeight: 600 }}>Download drafts</button>
+            {visualsPending && <button disabled={visualGenerating} onClick={onGenerateSocialVisuals} style={{ justifySelf: "start", border: 0, borderRadius: 8, background: "#1a1a1a", color: "#fff", padding: "10px 14px", cursor: visualGenerating ? "wait" : "pointer", fontWeight: 600 }}>{visualGenerating ? "Designing slides…" : "Generate visual cards"}</button>}
+            {draftPosts.some(post => post.image_url || (post.slides || []).some(slide => slide.image_url)) && <button onClick={() => downloadSocialPostsAssets(projectId).catch(e => setSaveError(e?.response?.data?.detail || "Could not download the social post images."))} style={{ justifySelf: "start", border: "1px solid #ddd", borderRadius: 8, background: "#fff", padding: "10px 14px", cursor: "pointer", fontWeight: 600 }}>Download image assets</button>}
+        </div>
+        if (state.status === "failed" || state.status === "stage_failed") return <div style={{ color: "#b42318" }}>{state.last_error?.message || "Social post generation failed. Regenerate the content stage to retry."}</div>
+        return <div style={{ color: "#777" }}>Preparing social post drafts…</div>
+    }
 
     if (format === "video") {
         if (state.video_url) return (

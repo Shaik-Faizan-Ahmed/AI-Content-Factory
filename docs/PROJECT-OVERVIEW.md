@@ -16,7 +16,7 @@ Give it a topic like *"Why coffee makes you alert"* and it can independently:
 - Generate SEO metadata and a thumbnail
 - Publish the result straight to YouTube
 
-It can do the same for a **blog post** from the same topic, and more formats (social posts, newsletters, presentations) are on the roadmap. The goal is one platform that can take a single idea and produce it across multiple content formats, not a single-purpose "text-to-video" tool.
+It can also create a **blog post**, a **podcast**, YouTube Shorts/Reels, and platform-adapted **social posts** from that same project research. Social drafts can include designed image cards for single posts and carousels, and can be edited, copied, or exported for manual publication. Direct platform publishing for those posts is not connected yet. Newsletter support remains on the roadmap; presentations are outside the current product scope.
 
 ---
 
@@ -31,7 +31,8 @@ Shared Research + Content Intent Graph (once, per project)
   ├──► Video track  (Script → Scenes → Images → Voice → Subtitles → Assembly → Thumbnail → SEO → Publish)
   │
   └──► Blog track    (Outline → Draft → SEO metadata → Publish)
-        (more formats — Social, Newsletter, Podcast, Presentation — planned)
+        ├──► Podcast track (dialogue → voice synthesis → MP3)
+        └──► Social Posts track (platform-specific post, carousel, or thread drafts)
 ```
 
 A **project** is a container for one topic. Inside it, each **format** (video, blog, etc.) runs as its own independent pipeline — its own progress, its own status, its own publish step — but they all share the same research so you're not re-researching the same topic twice.

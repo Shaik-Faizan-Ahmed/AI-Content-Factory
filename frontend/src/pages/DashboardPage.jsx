@@ -18,7 +18,7 @@ const HERO_VIDEOS = Object.entries(
 const HERO_VIDEO_SESSION_KEY = "nova.dashboard.heroVideo"
 const ATTENTION_STATUSES = new Set(["failed", "stage_failed", "awaiting_review", "awaiting_publish"])
 const FINISHED_STATUSES = new Set(["completed", "published", "cancelled"])
-const FORMAT_LABELS = { video: "Video", social: "Shorts", blog: "Blog", podcast: "Podcast", newsletter: "Newsletter", presentation: "Presentation" }
+const FORMAT_LABELS = { video: "Video", social: "Shorts & Reels", blog: "Blog", podcast: "Podcast", newsletter: "Newsletter", presentation: "Presentation" }
 const STATUS_LABELS = {
     failed: "Generation failed",
     stage_failed: "Stage failed",

@@ -11,6 +11,7 @@ from agents.publish_agent import PublishAgent
 from services.project_status_service import ProjectStatusService
 from services.project_full_state_service import ProjectFullStateService
 from services.continue_flag_service import ContinueFlagService
+from services.stage_audit_service import StageAuditService
 
 
 class ContentWorkflow:
@@ -53,20 +54,21 @@ class ContentWorkflow:
         return agent.run(state)
 
     def _run_stage(self, state: ProjectState, stage_name: str, agent) -> ProjectState:
+        audit = StageAuditService.start(state.project_id, "video", stage_name)
         try:
             state = agent.run(state)
             state.last_error = None
+            StageAuditService.finish(audit, "succeeded")
             return state
         except Exception as e:
+            StageAuditService.finish(audit, "failed", str(e))
             error_message = str(e)
             print(f"[ContentWorkflow] Stage '{stage_name}' failed: {error_message}")
 
             state.last_error = {"stage": stage_name, "message": error_message}
             ProjectStatusService.mark_stage_failed(state.project_id, stage_name, error_message)
             ProjectFullStateService.save(state)
-
             ContinueFlagService.wait_for_continue(state.project_id, stage_name)
-
             reloaded = ProjectFullStateService.load_as_state(state.project_id)
             if reloaded is not None:
                 state = reloaded
@@ -97,7 +99,14 @@ class ContentWorkflow:
             ProjectFullStateService.save(state)
             self._pause_if_review(state, "voice_generation")
 
-            state = self.subtitle_agent.run(state)
+            ProjectStatusService.update(state.project_id, "assembling_video", "video_review", 80)
+            audit = StageAuditService.start(state.project_id, "video", "subtitle_generation")
+            try:
+                state = self.subtitle_agent.run(state)
+                StageAuditService.finish(audit, "succeeded")
+            except Exception as exc:
+                StageAuditService.finish(audit, "failed", str(exc))
+                raise
             ProjectFullStateService.save(state)
 
             state = self._run_stage(state, "video_review", self.video_agent)
@@ -123,6 +132,7 @@ class ContentWorkflow:
                 ContinueFlagService.wait_for_continue(state.project_id, "publishing")
 
             if not state.defer_publishing:
+                ProjectStatusService.update(state.project_id, "publishing", "publishing", 99)
                 state = self.publish_agent.run(state)
             if state.publish_data.get("platforms"):
                 ProjectStatusService.mark_published(state.project_id)

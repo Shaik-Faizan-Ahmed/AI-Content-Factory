@@ -8,6 +8,7 @@ from agents.podcast_publish_agent import PodcastPublishAgent
 from services.format_track_service import FormatTrackService
 from services.podcast_full_state_service import PodcastFullStateService
 from services.continue_flag_service import ContinueFlagService
+from services.stage_audit_service import StageAuditService
 
 
 class PodcastWorkflow:
@@ -116,20 +117,21 @@ class PodcastWorkflow:
 
     def _run_stage(self, state: PodcastTrackState, stage_name: str, agent) -> PodcastTrackState:
         self._mark_stage_start(state, stage_name)
+        audit = StageAuditService.start(state.project_id, "podcast", stage_name)
         try:
             state = agent.run(state)
             state.last_error = None
+            StageAuditService.finish(audit, "succeeded")
             return state
         except Exception as e:
+            StageAuditService.finish(audit, "failed", str(e))
             error_message = str(e)
             print(f"[PodcastWorkflow] Stage '{stage_name}' failed: {error_message}")
 
             state.last_error = {"stage": stage_name, "message": error_message}
             FormatTrackService.mark_stage_failed(state.project_id, "podcast", stage_name, error_message)
             PodcastFullStateService.save(state)
-
             ContinueFlagService.wait_for_continue(state.project_id, stage_name)
-
             reloaded = PodcastFullStateService.load_as_state(state.project_id)
             if reloaded is not None:
                 state = reloaded

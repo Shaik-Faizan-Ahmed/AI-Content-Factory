@@ -11,6 +11,7 @@ class ImageService:
         output_path,
         width: int = 1920,
         height: int = 1080,
+        timeout: int = 180,
     ):
 
         encoded_prompt = quote(
@@ -24,7 +25,7 @@ class ImageService:
 
         response = requests.get(
             url,
-            timeout=180
+            timeout=timeout
         )
 
         content_type = (

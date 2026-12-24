@@ -8,7 +8,7 @@ import {
 import "./CalendarPage.css"
 
 const FORMATS = ["video", "social", "blog"]
-const FORMAT_NAME = { video: "Video", social: "Shorts", blog: "Blog" }
+const FORMAT_NAME = { video: "Video", social: "Shorts & Reels", blog: "Blog" }
 const STATUS = ["all", "scheduling", "scheduled", "published", "failed", "cancelled"]
 const pad = (n) => String(n).padStart(2, "0")
 const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())

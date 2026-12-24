@@ -65,6 +65,23 @@ export const getTrackState = async (projectId, format) => {
     return response.data
 }
 
+export const saveSocialPosts = async (projectId, posts) => {
+    const response = await api.put(`/projects/${projectId}/tracks/social_posts/state`, { posts })
+    return response.data
+}
+
+export const downloadSocialPostsAssets = async (projectId) => {
+    const response = await api.get(`/projects/${projectId}/tracks/social_posts/download`, { responseType: "blob" })
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "social-post-assets.zip"
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 export const downloadPodcast = async (projectId) => {
     const response = await api.get(`/projects/${projectId}/tracks/podcast/download`, {
         responseType: "blob",

@@ -75,7 +75,67 @@ def _build_scene_plan_from_script(script: str, target_duration: int) -> list:
                 "visual_description": f"Visual for scene {scene_num}: {narration[:80]}...",
             })
         i += 2
+    if scenes:
+        return scenes
+
+    # Some script prompts return clean prose instead of explicit scene markers.
+    # Keep that narration usable by splitting at paragraph/sentence boundaries.
+    clean_script = re.sub(r"\[(?:HOOK|INTRO|OUTRO|CTA|SCENE[_ ]?\d+)[^\]]*\]", " ", script or "", flags=re.IGNORECASE)
+    paragraphs = [re.sub(r"\s+", " ", part).strip() for part in re.split(r"\n\s*\n", clean_script) if part.strip()]
+    if not paragraphs:
+        paragraphs = [re.sub(r"\s+", " ", clean_script).strip()]
+    paragraphs = [paragraph for paragraph in paragraphs if paragraph]
+    if not paragraphs:
+        return []
+
+    # Keep scenes readable and avoid making one full narration-length image.
+    chunks = []
+    for paragraph in paragraphs:
+        sentences = re.split(r"(?<=[.!?])\s+", paragraph)
+        current = ""
+        for sentence in sentences:
+            if current and len((current + " " + sentence).split()) > 45:
+                chunks.append(current)
+                current = sentence
+            else:
+                current = f"{current} {sentence}".strip()
+        if current:
+            chunks.append(current)
+
+    for scene_num, narration in enumerate(chunks, start=1):
+        scenes.append({
+            "scene_number": scene_num,
+            "duration": _calc_duration_from_narration(narration),
+            "narration": narration,
+            "visual_description": f"Illustrative footage related to: {narration[:160]}",
+        })
     return scenes
+
+
+def _complete_scene_fields(scene_plan: list) -> list:
+    """Repair optional/blank model visual descriptions without discarding narration."""
+    completed = []
+    for index, scene in enumerate(scene_plan, start=1):
+        if not isinstance(scene, dict):
+            continue
+        narration = str(scene.get("narration") or scene.get("naration") or "").strip()
+        if len(narration) < 3:
+            continue
+        visual = str(scene.get("visual_description") or "").strip()
+        if len(visual) < 3:
+            visual = f"Illustrative footage related to: {narration[:160]}"
+        try:
+            number = int(scene.get("scene_number") or index)
+        except (TypeError, ValueError):
+            number = index
+        completed.append({
+            **scene,
+            "scene_number": number,
+            "duration": scene.get("duration") or _calc_duration_from_narration(narration),
+            "narration": narration,
+            "visual_description": visual,
+        })
+    return completed
 
 
 class ScenePlannerAgent:
@@ -123,6 +183,7 @@ Example output:
             print(f"[ScenePlannerAgent] JSON parse failed: {e}")
 
         # ── VALIDATION: did we get all scenes, with real content? ──────────
+        parsed = _complete_scene_fields(parsed) if isinstance(parsed, list) else parsed
         scene_count_ok = (
             parsed is not None
             and isinstance(parsed, list)

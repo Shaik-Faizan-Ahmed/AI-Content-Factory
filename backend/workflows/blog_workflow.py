@@ -6,6 +6,7 @@ from agents.blog_publish_agent import BlogPublishAgent
 from services.format_track_service import FormatTrackService
 from services.blog_full_state_service import BlogFullStateService
 from services.continue_flag_service import ContinueFlagService
+from services.stage_audit_service import StageAuditService
 
 
 class BlogWorkflow:
@@ -35,20 +36,21 @@ class BlogWorkflow:
             ContinueFlagService.wait_for_continue(state.project_id, stage)
 
     def _run_stage(self, state: BlogTrackState, stage_name: str, agent) -> BlogTrackState:
+        audit = StageAuditService.start(state.project_id, "blog", stage_name)
         try:
             state = agent.run(state)
             state.last_error = None
+            StageAuditService.finish(audit, "succeeded")
             return state
         except Exception as e:
+            StageAuditService.finish(audit, "failed", str(e))
             error_message = str(e)
             print(f"[BlogWorkflow] Stage '{stage_name}' failed: {error_message}")
 
             state.last_error = {"stage": stage_name, "message": error_message}
             FormatTrackService.mark_stage_failed(state.project_id, "blog", stage_name, error_message)
             BlogFullStateService.save(state)
-
             ContinueFlagService.wait_for_continue(state.project_id, stage_name)
-
             reloaded = BlogFullStateService.load_as_state(state.project_id)
             if reloaded is not None:
                 state = reloaded

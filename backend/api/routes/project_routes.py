@@ -1,6 +1,8 @@
 import json
+import io
 import shutil
 import asyncio
+import zipfile
 from datetime import datetime, timezone, timedelta
 from dataclasses import asdict
 from fastapi import APIRouter, HTTPException, Depends, Query
@@ -29,6 +31,9 @@ from models.project_state import ProjectState
 from models.blog_track_state import BlogTrackState
 from models.social_track_state import SocialTrackState
 from models.podcast_track_state import PodcastTrackState
+from models.social_posts_track_state import SocialPostsTrackState
+from services.social_posts_full_state_service import SocialPostsFullStateService
+from services.social_posts_compiler_service import SocialPostsCompilerService
 from models.db_models import User
 from tasks.pipeline_tasks import regenerate_stage_task, regenerate_blog_stage_task, regenerate_social_stage_task, regenerate_podcast_stage_task, schedule_publication_task
 from services.publication_record_service import PublicationRecordService
@@ -143,6 +148,7 @@ def create_project(
         include_brand_opening=request.include_brand_opening,
         include_brand_closing=request.include_brand_closing,
         defer_publishing=request.defer_publishing,
+        social_posts_settings=request.social_posts_settings,
     )
     if "blog" in formats and state.blog_settings:
         try:
@@ -389,6 +395,7 @@ class AddFormatRequest(BaseModel):
     # {num_hosts, host_voices, duration, conversation_style, custom_script}
     podcast_settings: dict | None = None
     blog_settings: dict | None = None
+    social_posts_settings: dict | None = None
     brand_profile: dict | None = None
     include_brand_opening: bool = True
     include_brand_closing: bool = True
@@ -403,9 +410,14 @@ class TrackRegenerateRequest(BaseModel):
     stage: str
 
 
+class SaveSocialPostsRequest(BaseModel):
+    posts: list[dict]
+
+
 VALID_BLOG_FIELDS = set(BlogTrackState.__dataclass_fields__.keys())
 VALID_SOCIAL_FIELDS = set(SocialTrackState.__dataclass_fields__.keys())
 VALID_PODCAST_FIELDS = set(PodcastTrackState.__dataclass_fields__.keys())
+VALID_SOCIAL_POSTS_FIELDS = set(SocialPostsTrackState.__dataclass_fields__.keys())
 
 
 def build_blog_state(data: dict) -> BlogTrackState:
@@ -421,6 +433,11 @@ def build_social_state(data: dict) -> SocialTrackState:
 def build_podcast_state(data: dict) -> PodcastTrackState:
     filtered = {k: v for k, v in data.items() if k in VALID_PODCAST_FIELDS}
     return PodcastTrackState(**filtered)
+
+
+def build_social_posts_state(data: dict) -> SocialPostsTrackState:
+    filtered = {k: v for k, v in data.items() if k in VALID_SOCIAL_POSTS_FIELDS}
+    return SocialPostsTrackState(**filtered)
 
 
 @router.get("/projects/{project_id}/tracks")
@@ -485,8 +502,8 @@ def add_format_track(
         raise HTTPException(status_code=404, detail="Project not found")
 
     fmt = body.format.lower()
-    if fmt not in {"blog", "social", "video", "podcast"}:
-        raise HTTPException(status_code=400, detail=f"Adding '{fmt}' is not supported yet. Supported: blog, social, video, podcast")
+    if fmt not in {"blog", "social", "social_posts", "video", "podcast"}:
+        raise HTTPException(status_code=400, detail=f"Adding '{fmt}' is not supported yet. Supported: blog, social, social_posts, video, podcast")
 
     existing_formats = project.get("formats") or ["video"]
     if fmt in existing_formats:
@@ -608,6 +625,18 @@ def add_format_track(
             **ProjectWorkflow.normalize_podcast_settings(body.podcast_settings),
         )
         run_podcast_track_task.delay(asdict(podcast_state))
+    elif fmt == "social_posts":
+        from tasks.pipeline_tasks import run_social_posts_track_task
+        social_posts_state = SocialPostsTrackState(
+            project_id=project_id, topic=state_data.get("topic", ""),
+            language=state_data.get("language", "english"), user_id=current_user.id,
+            ai_model=state_data.get("ai_model", "cloud_ai"),
+            research=state_data.get("research", ""), sources=state_data.get("sources", []),
+            content_intent_graph=state_data.get("content_intent_graph", {}),
+            brand_profile=body.brand_profile or state_data.get("brand_profile", {}),
+            settings=body.social_posts_settings or {},
+        )
+        run_social_posts_track_task.delay(asdict(social_posts_state))
 
     return {
         "status": "queued",
@@ -660,7 +689,113 @@ def get_track_state(
         state["audio_wav_url"] = to_url(state.get("audio_wav_path", ""))
         return state
 
+    if format == "social_posts":
+        state = SocialPostsFullStateService.load(project_id)
+        if not state:
+            track = FormatTrackService.get(project_id, "social_posts")
+            return track or {"format": "social_posts", "status": "queued"}
+        changed = False
+        for post in state.get("posts", []):
+            if not isinstance(post, dict):
+                continue
+            for field in ("title", "caption"):
+                cleaned = SocialPostsCompilerService._clean_visible_text(post.get(field, ""))
+                if cleaned != post.get(field, ""):
+                    post[field] = cleaned
+                    changed = True
+            for field in ("hashtags", "thread_posts"):
+                values = post.get(field, [])
+                if isinstance(values, list):
+                    cleaned_values = [SocialPostsCompilerService._clean_visible_text(x) for x in values]
+                    if cleaned_values != values:
+                        post[field] = cleaned_values
+                        changed = True
+            for slide in post.get("slides", []):
+                if not isinstance(slide, dict):
+                    continue
+                for field in ("heading", "body"):
+                    cleaned = SocialPostsCompilerService._clean_visible_text(slide.get(field, ""))
+                    if cleaned != slide.get(field, ""):
+                        slide[field] = cleaned
+                        changed = True
+        if changed:
+            SocialPostsFullStateService.save(build_social_posts_state(state))
+        for post in state.get("posts", []):
+            if not isinstance(post, dict):
+                continue
+            if post.get("image_path"):
+                post["image_url"] = to_url(post["image_path"])
+            for slide in post.get("slides", []):
+                if isinstance(slide, dict) and slide.get("image_path"):
+                    slide["image_url"] = to_url(slide["image_path"])
+        return state
+
     raise HTTPException(status_code=400, detail=f"Unknown format: {format}")
+
+
+@router.put("/projects/{project_id}/tracks/social_posts/state")
+def save_social_posts_state(
+    project_id: str,
+    body: SaveSocialPostsRequest,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project or "social_posts" not in (project.get("formats") or []):
+        raise HTTPException(status_code=404, detail="Social Posts track not found")
+    if len(body.posts) > 25:
+        raise HTTPException(status_code=400, detail="A project can save up to 25 social drafts at a time.")
+    state = SocialPostsFullStateService.load_as_state(project_id)
+    if state is None:
+        raise HTTPException(status_code=409, detail="Social post drafts are not ready yet.")
+    state.posts = body.posts
+    SocialPostsFullStateService.save(state)
+    return {"status": "saved", "posts": state.posts}
+
+
+@router.get("/projects/{project_id}/tracks/social_posts/download")
+def download_social_posts_assets(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRegistryService.get_project(project_id, user_id=current_user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    state = SocialPostsFullStateService.load(project_id)
+    if not state:
+        raise HTTPException(status_code=404, detail="Social Posts output is not ready")
+    root = (STORAGE_DIR / "projects" / project_id).resolve()
+    buffer = io.BytesIO()
+    seen = set()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for post_index, post in enumerate(state.get("posts", []), start=1):
+            if not isinstance(post, dict):
+                continue
+            paths = [(post.get("image_path"), "post.png")]
+            paths.extend((slide.get("image_path"), f"slide-{slide_index:02d}.png")
+                         for slide_index, slide in enumerate(post.get("slides", []), start=1)
+                         if isinstance(slide, dict))
+            for raw_path, filename in paths:
+                if not raw_path:
+                    continue
+                path = Path(raw_path)
+                if not path.is_absolute():
+                    path = BACKEND_DIR / path
+                path = path.resolve()
+                try:
+                    path.relative_to(root)
+                except ValueError:
+                    continue
+                if path.is_file() and path not in seen:
+                    seen.add(path)
+                    safe_platform = str(post.get("platform", "social")).replace("/", "-")
+                    archive.write(path, f"{post_index:02d}-{safe_platform}/{filename}")
+    if not seen:
+        raise HTTPException(status_code=404, detail="No visual assets are available for this Social Posts track")
+    return StreamingResponse(
+        io.BytesIO(buffer.getvalue()),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="social-post-assets-{project_id[:8]}.zip"'},
+    )
 
 
 @router.get("/projects/{project_id}/tracks/podcast/download")
@@ -726,6 +861,9 @@ def continue_track(
         ContinueFlagService.set_flag(project_id, body.stage)
         return {"status": "ok", "format": format, "stage": body.stage}
 
+    if format == "social_posts":
+        raise HTTPException(status_code=400, detail="Social post drafts do not require a publishing continuation.")
+
     raise HTTPException(status_code=400, detail=f"Unknown format: {format}")
 
 
@@ -777,6 +915,18 @@ def regenerate_track_stage(
             raise HTTPException(status_code=400, detail=f"Unknown podcast stage: {body.stage}")
         state = build_podcast_state(state_data)
         regenerate_podcast_stage_task.delay(asdict(state), body.stage)
+        return {"status": "regenerating", "format": format, "stage": body.stage}
+
+    if format == "social_posts":
+        state_data = SocialPostsFullStateService.load(project_id)
+        if not state_data:
+            raise HTTPException(status_code=404, detail="Social Posts state not found")
+        if body.stage not in {"social_posts_content", "social_posts_visuals"}:
+            raise HTTPException(status_code=400, detail=f"Unknown Social Posts stage: {body.stage}")
+        if body.stage == "social_posts_visuals":
+            FormatTrackService.update(project_id, "social_posts", "designing_visuals", body.stage, 70)
+        from tasks.pipeline_tasks import regenerate_social_posts_task
+        regenerate_social_posts_task.delay(asdict(build_social_posts_state(state_data)), body.stage)
         return {"status": "regenerating", "format": format, "stage": body.stage}
 
     raise HTTPException(status_code=400, detail=f"Use /projects/{project_id}/regenerate for the video track")
@@ -850,6 +1000,15 @@ async def _event_stream(project_id: str, user_id: str):
                 payload["thumbnail_urls"] = [to_url(p) for p in payload.get("thumbnail_paths", [])]
             yield f"data: {json.dumps(payload)}\n\n"
             last_snapshot = snapshot
+            elapsed_since_heartbeat = 0
+
+        if snapshot["status"] in ("completed", "published", "failed"):
+            return
+
+        await asyncio.sleep(poll_seconds)
+        elapsed_since_heartbeat += poll_seconds
+        if elapsed_since_heartbeat >= heartbeat_every:
+            yield ": heartbeat\n\n"
             elapsed_since_heartbeat = 0
 
         if snapshot["status"] in ("completed", "published", "failed"):
@@ -1014,6 +1173,28 @@ async def _podcast_event_stream(project_id: str):
             elapsed_since_heartbeat = 0
 
 
+def _social_posts_track_snapshot(project_id: str):
+    track = FormatTrackService.get(project_id, "social_posts")
+    if not track:
+        return {"status": "queued", "current_step": "queued", "progress": 0}
+    return {"status": track.get("status"), "current_step": track.get("current_step"), "progress": track.get("progress")}
+
+
+async def _social_posts_event_stream(project_id: str):
+    last_snapshot = None
+    while True:
+        snapshot = _social_posts_track_snapshot(project_id)
+        if snapshot != last_snapshot:
+            full_state = SocialPostsFullStateService.load(project_id)
+            payload = full_state if full_state else dict(snapshot)
+            payload.update(snapshot)
+            yield f"data: {json.dumps(payload)}\n\n"
+            last_snapshot = snapshot
+        if snapshot["status"] in ("completed", "published", "failed"):
+            return
+        await asyncio.sleep(1.5)
+
+
 @router.get("/projects/{project_id}/tracks/{format}/events")
 async def track_events(
     project_id: str,
@@ -1071,6 +1252,11 @@ async def track_events(
             media_type="text/event-stream",
             headers=sse_headers,
         )
+
+    if format == "social_posts":
+        if "social_posts" not in (project.get("formats") or []):
+            raise HTTPException(status_code=400, detail="This project has no Social Posts track")
+        return StreamingResponse(_social_posts_event_stream(project_id), media_type="text/event-stream", headers=sse_headers)
 
     raise HTTPException(status_code=400, detail=f"Live events not yet available for format: {format}")
 

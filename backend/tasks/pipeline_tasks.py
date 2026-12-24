@@ -5,6 +5,7 @@ from models.project_state import ProjectState
 from models.blog_track_state import BlogTrackState
 from models.social_track_state import SocialTrackState
 from models.podcast_track_state import PodcastTrackState
+from models.social_posts_track_state import SocialPostsTrackState
 from workflows.project_workflow import ProjectWorkflow
 from workflows.content_workflow import ContentWorkflow
 from workflows.blog_workflow import BlogWorkflow
@@ -13,13 +14,17 @@ from workflows.podcast_workflow import PodcastWorkflow
 from services.project_full_state_service import ProjectFullStateService
 from services.blog_full_state_service import BlogFullStateService
 from services.podcast_full_state_service import PodcastFullStateService
+from services.social_full_state_service import SocialFullStateService
+from services.social_posts_full_state_service import SocialPostsFullStateService
 from services.continue_flag_service import ContinueFlagService
 from services.publication_scheduler_service import PublicationSchedulerService
+from workflows.social_posts_workflow import SocialPostsWorkflow
 
 VALID_STATE_FIELDS  = set(ProjectState.__dataclass_fields__.keys())
 VALID_BLOG_FIELDS   = set(BlogTrackState.__dataclass_fields__.keys())
 VALID_SOCIAL_FIELDS = set(SocialTrackState.__dataclass_fields__.keys())
 VALID_PODCAST_FIELDS = set(PodcastTrackState.__dataclass_fields__.keys())
+VALID_SOCIAL_POSTS_FIELDS = set(SocialPostsTrackState.__dataclass_fields__.keys())
 
 
 def _state_from_dict(data: dict) -> ProjectState:
@@ -40,6 +45,11 @@ def _social_state_from_dict(data: dict) -> SocialTrackState:
 def _podcast_state_from_dict(data: dict) -> PodcastTrackState:
     filtered = {k: v for k, v in data.items() if k in VALID_PODCAST_FIELDS}
     return PodcastTrackState(**filtered)
+
+
+def _social_posts_state_from_dict(data: dict) -> SocialPostsTrackState:
+    filtered = {k: v for k, v in data.items() if k in VALID_SOCIAL_POSTS_FIELDS}
+    return SocialPostsTrackState(**filtered)
 
 
 @celery_app.task(name="pipeline.run_project", bind=True, max_retries=0)
@@ -135,6 +145,22 @@ def run_podcast_track_task(self, state_dict: dict):
     workflow = PodcastWorkflow()
     result_state = workflow.run(state)
     return asdict(result_state)
+
+
+@celery_app.task(name="pipeline.run_social_posts_track", bind=True, max_retries=0)
+def run_social_posts_track_task(self, state_dict: dict):
+    state = _social_posts_state_from_dict(state_dict)
+    return asdict(SocialPostsWorkflow().run(state))
+
+
+@celery_app.task(name="pipeline.regenerate_social_posts", bind=True, max_retries=0)
+def regenerate_social_posts_task(self, state_dict: dict, stage: str = "social_posts_content"):
+    state = _social_posts_state_from_dict(state_dict)
+    workflow = SocialPostsWorkflow()
+    if stage == "social_posts_visuals":
+        return asdict(workflow.render_visuals(state))
+    state.posts = []
+    return asdict(workflow.run(state))
 
 
 @celery_app.task(name="pipeline.regenerate_podcast_stage", bind=True, max_retries=0)

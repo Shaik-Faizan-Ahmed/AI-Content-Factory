@@ -49,6 +49,11 @@ const DEFAULT_BLOG_SETTINGS = {
     configured: false,
 }
 
+const DEFAULT_SOCIAL_POSTS_SETTINGS = {
+    platforms: ["linkedin"], postType: "single", postCount: 1, length: "standard",
+    approach: "explain", cta: "none", hashtagMode: "suggest", customHashtags: "", visualMode: "generate", visualStyle: "editorial", customInstructions: "", configured: false,
+}
+
 const DEFAULT_STATE = {
     topic:            "",
     formats:          ["video"],
@@ -60,6 +65,7 @@ const DEFAULT_STATE = {
     videoSettings:    DEFAULT_VIDEO_SETTINGS,
     podcastSettings:  DEFAULT_PODCAST_SETTINGS,
     blogSettings:     DEFAULT_BLOG_SETTINGS,
+    socialPostsSettings: DEFAULT_SOCIAL_POSTS_SETTINGS,
     addFormatMode:    false,
     targetProjectId:  null,
 }
@@ -92,10 +98,17 @@ export function ProjectConfigProvider({ children }) {
         }))
     }
 
+    const updateSocialPostsSettings = (patch) => {
+        setConfig((prev) => ({
+            ...prev,
+            socialPostsSettings: { ...prev.socialPostsSettings, ...patch, configured: true },
+        }))
+    }
+
     const resetConfig = () => setConfig(DEFAULT_STATE)
 
     return (
-        <ProjectConfigContext.Provider value={{ config, updateConfig, updateVideoSettings, updatePodcastSettings, updateBlogSettings, resetConfig }}>
+        <ProjectConfigContext.Provider value={{ config, updateConfig, updateVideoSettings, updatePodcastSettings, updateBlogSettings, updateSocialPostsSettings, resetConfig }}>
             {children}
         </ProjectConfigContext.Provider>
     )
