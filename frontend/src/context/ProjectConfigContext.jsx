@@ -60,7 +60,7 @@ const DEFAULT_STATE = {
     mode:             "autopilot",
     deferPublishing:  false,
     scriptType:       "educational",
-    aiModel:          "cloud_ai",
+    aiModel:          "local_ai",
     language:         "English",
     videoSettings:    DEFAULT_VIDEO_SETTINGS,
     podcastSettings:  DEFAULT_PODCAST_SETTINGS,
